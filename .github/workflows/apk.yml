@@ -1,0 +1,98 @@
+# Compila la APK de Android en cada cambio de la rama main y la publica en "Releases".
+# Descarga directa (enlace público, sin la Central): https://github.com/penarandam273/paletizado-3d/releases/latest/download/paletizado-3d.apk
+# Firma fija con la llave de Paletizado (secreto FIRMA_APK_B64): se instala ENCIMA de la que dio la Central.
+name: Compilar APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Instalar bibliotecas
+        run: npm install
+
+      - name: Pruebas del motor
+        run: npm test
+
+      - name: Preparar la app web
+        run: npm run build
+
+      - name: Crear proyecto Android
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Número de versión (siempre mayor que las de la Central)
+        run: |
+          CODIGO=$((1000 + GITHUB_RUN_NUMBER))
+          VERSION_APP="$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')").$CODIGO"
+          echo "VERSION_APP=$VERSION_APP" >> "$GITHUB_ENV"
+          sed -i -E "s/versionCode [0-9]+/versionCode $CODIGO/; s/versionName \"[^\"]*\"/versionName \"$VERSION_APP\"/" android/app/build.gradle
+          grep -E "versionCode|versionName" android/app/build.gradle
+
+      - name: Firma fija (la misma de la Central, para instalar encima)
+        env:
+          FIRMA_APK_B64: ${{ secrets.FIRMA_APK_B64 }}
+        run: |
+          if [ -z "$FIRMA_APK_B64" ]; then
+            echo "::error::Falta el secreto FIRMA_APK_B64 (Settings → Secrets and variables → Actions). Sin él la APK no se puede instalar encima."
+            exit 1
+          fi
+          printf '%s' "$FIRMA_APK_B64" | tr -d ' \r\n\t' | base64 -d > "$RUNNER_TEMP/paletizado.keystore"
+          H=$(keytool -list -v -keystore "$RUNNER_TEMP/paletizado.keystore" -storepass paletizado3d 2>/dev/null | grep -m1 'SHA256:' | sed 's/.*SHA256: *//; s/://g')
+          if [ "$H" != "3496633F43BC9288D1F674B7BC7630544813B308556CA2381AD35DB5662EAEBA" ]; then
+            echo "::error::La llave de FIRMA_APK_B64 no es la de Paletizado (huella: ${H:-ninguna})."
+            exit 1
+          fi
+          FIRMA_ARCHIVO="$RUNNER_TEMP/paletizado.keystore" FIRMA_CLAVE=paletizado3d node scripts/firmar-android.js
+
+      - name: Compilar APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Renombrar APK y revisar la firma
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk paletizado-3d.apk
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs paletizado-3d.apk | tee firma.txt
+          grep -qi "SHA-256 digest: 3496633f43bc9288d1f674b7bc7630544813b308556ca2381ad35db5662eaeba" firma.txt || { echo "::error::La APK no quedó con la firma de Paletizado"; exit 1; }
+
+      - name: Revisar que Recibo y THEMENDO no vayan dentro de la APK
+        run: |
+          unzip -l paletizado-3d.apk | grep -q "assets/public/index.html" || { echo "La APK no trae la app"; exit 1; }
+          if unzip -l paletizado-3d.apk | grep -E "assets/public/(recibo|themendo|inventario)/"; then echo "Estas páginas deben quedar solo en la web"; exit 1; fi
+          echo "OK: la APK solo trae Paletizado 3D"
+
+      - name: Guardar como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: paletizado-3d-apk
+          path: paletizado-3d.apk
+
+      - name: Publicar en Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION_APP }}
+          name: Paletizado 3D ${{ env.VERSION_APP }}
+          body: "Paletizado 3D ${{ env.VERSION_APP }} — se instala encima de la versión anterior (misma firma). Toma de datos, cálculo, 3D y Excel funcionan sin internet; la nube compartida está en Google."
+          files: paletizado-3d.apk
+          make_latest: true

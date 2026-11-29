@@ -16,6 +16,16 @@
 //         Ejecutar como: Yo  ·  Quien tiene acceso: Cualquier persona
 //    5. La URL /exec va en www/js/datos/nube.js (NUBE.url).
 //
+//  Biblioteca en Drive y cerebro con IA (desde la versión con agente conversacional):
+//    - Al pegar esta versión, ejecuta inicializar() una vez y acepta los permisos nuevos
+//      (Drive para la carpeta «Paletizado 3D - biblioteca (no borrar)» y conexión externa para la IA).
+//      Después: Implementar > Gestionar implementaciones > editar > Versión nueva (la URL no cambia).
+//    - Propiedades del script (opcionales): GEMINI_KEY (clave de Google AI Studio; sirve la de formato
+//      «AQ.…»), NUBE_KEY (Groq, de respaldo), GEMINI_MODELO / NUBE_MODELO para fijar un modelo.
+//      Sin claves, el agente sigue funcionando con sus reglas y la biblioteca, sin IA.
+//    - Cada celular tiene límites (6 preguntas a la IA por minuto y 120 al día; 30 búsquedas por minuto)
+//      para no pasarse de la cuota gratis de Google ni de la IA.
+//
 //  Niveles de acceso (igual que antes):
 //  - Publico: registrar el celular, leer aprendizaje y ajustes, sugerir,
 //    avisar preguntas sin respuesta, abrir/enviar una tarea con su enlace.
@@ -43,7 +53,10 @@ var TABLAS = {
   sugerencias: ['id', 'texto', 'categoria', 'nombre', 'dispositivo', 'estado', 'respuesta', 'respondido_por', 'creado_en', 'actualizado_en'],
   preguntas: ['id', 'texto', 'clave', 'dispositivo', 'veces', 'estado', 'creado_en', 'actualizado_en'],
   conocimiento: ['id', 'fecha', 'tema', 'titulo', 'contenido', '*fuentes', 'origen', 'fuente_id', 'activo'],
+  verificaciones: ['codigo', 'estado', 'por', 'dispositivo', 'fecha', 'nota'],
 };
+// Pestañas que se crean solas la primera vez que se usan (no hace falta volver a correr inicializar)
+var TABLAS_AUTO = ['verificaciones'];
 
 // ---------------------------------------------------------------------
 //  Puesta en marcha (las ejecuta Luis desde el editor)
@@ -66,6 +79,7 @@ function inicializar() {
   var sobra = hoja.getSheetByName('Hoja 1') || hoja.getSheetByName('Sheet1');
   if (sobra && hoja.getSheets().length > 1) hoja.deleteSheet(sobra); // la pestana vacia que trae toda hoja nueva
   Logger.log('Hoja lista: ' + hoja.getUrl());
+  Logger.log('Carpeta de la biblioteca del agente: ' + carpetaBiblioteca(true).getUrl());
 }
 
 // Guarda el correo y la clave de Luis como hash + sal. Ejecutar una vez y borrar la clave de la linea.
@@ -197,6 +211,50 @@ function atender(b) {
     });
   }
 
+  // ---------- Biblioteca en Google Drive y cerebro con IA (públicos, con límites por celular) ----------
+  if (accion === 'biblioteca_estado') return bibliotecaEstado();
+  if (accion === 'biblioteca_listar') return { documentos: indiceBiblioteca().documentos.map(function (d) { return { nombre: d.nombre, titulo: d.titulo, bytes: d.bytes, actualizado: d.actualizado }; }) };
+  if (accion === 'biblioteca_leer') {
+    var dl = leerDocumento(String(b.nombre || ''));
+    return { nombre: dl.nombre, contenido: dl.contenido.slice(0, 30000), recortado: dl.contenido.length > 30000 };
+  }
+  if (accion === 'biblioteca_buscar') {
+    limitar('buscar', dispositivo, 30, 600);
+    return { trozos: buscarBiblioteca(String(b.consulta || ''), Math.min(Number(b.max) || 3, 5)) };
+  }
+  if (accion === 'agente_ia') {
+    limitar('ia', dispositivo, 6, 120);
+    return agenteIA(b);
+  }
+  // Verificación en piso de una posición (cualquier celular de la app; una fila por posición, gana la más reciente)
+  if (accion === 'verificar') {
+    limitar('verificar', dispositivo, 60, 2000);
+    var vc = texto(b.codigo, 20), ve = texto(b.estado, 20);
+    if (!/^[A-Z]{0,2}\d{2}-\d{3}x[12][AB]?$/i.test(vc)) throw err('Código de posición inválido', 400);
+    if (['VERIFICADA', 'CON_HALLAZGOS'].indexOf(ve) < 0) throw err('Estado inválido', 400);
+    return conCandado(function () {
+      var t = tabla('verificaciones'), f = t.buscar(function (x) { return x.codigo === vc; });
+      var fila = { codigo: vc, estado: ve, por: texto(b.por, 60), dispositivo: dispositivo, fecha: texto(b.fecha, 30) || ahora, nota: texto(b.nota, 300) };
+      if (f) { if (String(f.fecha) > fila.fecha) return { ok: true, vieja: true }; t.actualizar(f, fila); } else t.agregar(fila);
+      return { ok: true };
+    });
+  }
+  if (accion === 'verificaciones') {
+    limitar('verificaciones', dispositivo, 20, 500);
+    return { verificaciones: tabla('verificaciones').filas().map(function (x) { return { codigo: x.codigo, estado: x.estado, por: x.por, fecha: x.fecha }; }) };
+  }
+
+  if (accion === 'leccion') {
+    limitar('leccion', dispositivo, 3, 20);
+    var lt = texto(b.titulo, 120), lc = String(b.contenido || '').trim().slice(0, 1500);
+    if (lt.length < 4 || lc.length < 10) throw err('Lección vacía', 400);
+    return conCandado(function () {
+      var t = tabla('conocimiento'), nid = t.siguienteId();
+      t.agregar({ id: nid, fecha: ahora.slice(0, 10), tema: texto(b.tema, 60) || 'Lección de un proceso', titulo: lt, contenido: lc, fuentes: [], origen: 'proceso', fuente_id: dispositivo, activo: true });
+      return { ok: true, id: nid };
+    });
+  }
+
   // ---------- Administracion ----------
   var yo = quienEs(b, dispositivo);
   if (!yo.rol) throw err(yo.motivo || 'Solo un administrador puede hacer esto. Entra como administrador en la pestaña Tareas.', 401);
@@ -295,6 +353,16 @@ function atender(b) {
     });
   }
 
+  // Biblioteca en Drive: la administración la sube desde la app (la primera vez) y agrega documentos.
+  if (accion === 'biblioteca_importar') {
+    var docs = Array.isArray(b.documentos) ? b.documentos.slice(0, 60) : [];
+    if (!docs.length) throw err('No llegó ningún documento', 400);
+    return conCandado(function () { return importarBiblioteca(docs, !!b.reemplazar, yo.nombre); });
+  }
+  if (accion === 'biblioteca_guardar') {
+    return conCandado(function () { return importarBiblioteca([{ nombre: b.nombre, contenido: b.contenido }], true, yo.nombre); });
+  }
+
   if (accion === 'guardar_config') {
     var dd = b.datos || {}, p = dd.palet || {};
     var palet = { largo: num(p.largo, 400, 2500), ancho: num(p.ancho, 400, 2500), altoBase: num(p.altoBase, 50, 300), tara: num(p.tara, 0, 100),
@@ -362,6 +430,240 @@ function atender(b) {
   }
 
   throw err('acción desconocida', 400);
+}
+
+// ---------------------------------------------------------------------
+//  Biblioteca del agente en Google Drive
+//  Carpeta «Paletizado 3D - biblioteca (no borrar)»: un .md por tema + indice.json.
+//  La búsqueda usa trozos cortos (una sección por trozo) para no gastar.
+// ---------------------------------------------------------------------
+var CARPETA_BIB = 'Paletizado 3D - biblioteca (no borrar)';
+var TROZO_MAX = 900;
+
+function carpetaBiblioteca(crear) {
+  var pr = PropertiesService.getScriptProperties(), id = pr.getProperty('BIB_CARPETA_ID');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (x) { /* la movieron o la borraron: se busca o se crea */ } }
+  var it = DriveApp.getFoldersByName(CARPETA_BIB);
+  var c = it.hasNext() ? it.next() : (crear ? DriveApp.createFolder(CARPETA_BIB) : null);
+  if (c) pr.setProperty('BIB_CARPETA_ID', c.getId());
+  return c;
+}
+
+function nombreDoc(n) {
+  var x = String(n || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\.md$/, '').replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+  if (x.length < 3) throw err('Nombre de documento inválido', 400);
+  return x + '.md';
+}
+
+// Trozos: cada sección ## (o ###) es un trozo; los largos se parten por párrafos.
+function trozosDe(nombre, contenido) {
+  var titulo = (String(contenido).match(/^# (.+)$/m) || [null, nombre])[1].replace(/^Biblioteca:\s*/, '').trim();
+  var partes = String(contenido).split(/\n(?=#{2,3} )/), out = [];
+  partes.forEach(function (p) {
+    var cab = (p.match(/^#{1,3} (.+)$/m) || [null, titulo])[1].trim();
+    var cuerpo = p.replace(/^#{1,3} .+$/m, '').trim();
+    if (cuerpo.length < 20) return;
+    var acum = '';
+    cuerpo.split(/\n\s*\n/).forEach(function (par) {
+      if ((acum + '\n\n' + par).length > TROZO_MAX && acum) { out.push({ doc: nombre, titulo: titulo, seccion: cab, texto: acum.trim() }); acum = ''; }
+      acum += (acum ? '\n\n' : '') + par.slice(0, TROZO_MAX);
+    });
+    if (acum.trim()) out.push({ doc: nombre, titulo: titulo, seccion: cab, texto: acum.trim() });
+  });
+  return { titulo: titulo, trozos: out };
+}
+
+function importarBiblioteca(docs, reemplazar, por) {
+  var c = carpetaBiblioteca(true), ind = indiceBiblioteca(), porNombre = {}, n = 0, saltados = 0;
+  ind.documentos.forEach(function (d) { porNombre[d.nombre] = d; });
+  docs.forEach(function (d) {
+    var nombre = nombreDoc(d && d.nombre), contenido = String((d && d.contenido) || '');
+    if (contenido.length < 20) throw err('El documento ' + nombre + ' está vacío', 400);
+    if (contenido.length > 200000) throw err('El documento ' + nombre + ' pasa de 200 KB: pártelo', 400);
+    if (/AKfycb|AIza[0-9A-Za-z_-]{20}|gsk_[0-9A-Za-z]{20}|sb_secret_/.test(contenido)) throw err('El documento ' + nombre + ' parece traer una clave: no se guarda', 400);
+    var previo = porNombre[nombre];
+    if (previo && !reemplazar) { saltados++; return; }
+    var archivo = null;
+    var it = c.getFilesByName(nombre);
+    if (it.hasNext()) { archivo = it.next(); archivo.setContent(contenido); }
+    else archivo = c.createFile(nombre, contenido, 'text/markdown');
+    var t = trozosDe(nombre, contenido);
+    porNombre[nombre] = { nombre: nombre, id: archivo.getId(), titulo: t.titulo, bytes: contenido.length, actualizado: new Date().toISOString(), por: por || '', trozos: t.trozos };
+    n++;
+  });
+  var nuevo = { version: 1, actualizado: new Date().toISOString(), documentos: Object.keys(porNombre).sort().map(function (k) { return porNombre[k]; }) };
+  guardarIndice(nuevo);
+  return { ok: true, guardados: n, saltados: saltados, documentos: nuevo.documentos.length, carpeta: c.getUrl() };
+}
+
+function guardarIndice(ind) {
+  var c = carpetaBiblioteca(true), json = JSON.stringify(ind);
+  var it = c.getFilesByName('indice.json');
+  if (it.hasNext()) it.next().setContent(json); else c.createFile('indice.json', json, 'application/json');
+  ponerEnCache('bib_indice', json);
+}
+
+function indiceBiblioteca() {
+  var j = sacarDeCache('bib_indice');
+  if (!j) {
+    var c = carpetaBiblioteca(false);
+    if (!c) return { version: 1, documentos: [] };
+    var it = c.getFilesByName('indice.json');
+    if (!it.hasNext()) return { version: 1, documentos: [] };
+    j = it.next().getBlob().getDataAsString();
+    ponerEnCache('bib_indice', j);
+  }
+  try { return JSON.parse(j); } catch (x) { return { version: 1, documentos: [] }; }
+}
+
+function leerDocumento(nombre) {
+  var n = nombreDoc(nombre), d = indiceBiblioteca().documentos.filter(function (x) { return x.nombre === n; })[0];
+  if (!d) throw err('No encontré ese documento en la biblioteca', 404);
+  return { nombre: n, contenido: DriveApp.getFileById(d.id).getBlob().getDataAsString() };
+}
+
+function bibliotecaEstado() {
+  var ind = indiceBiblioteca(), c = carpetaBiblioteca(false);
+  var ia = PropertiesService.getScriptProperties();
+  return { documentos: ind.documentos.length, trozos: ind.documentos.reduce(function (s, d) { return s + (d.trozos || []).length; }, 0), actualizado: ind.actualizado || null,
+    carpeta: c ? c.getUrl() : null, ia: { gemini: !!ia.getProperty('GEMINI_KEY'), groq: !!ia.getProperty('NUBE_KEY') } };
+}
+
+var VACIAS_BIB = { como: 1, para: 1, que: 1, cual: 1, cuales: 1, donde: 1, cuando: 1, porque: 1, por: 1, una: 1, uno: 1, las: 1, los: 1, del: 1, con: 1, sin: 1, este: 1, esta: 1, esto: 1, hay: 1, hago: 1, puedo: 1, debo: 1, tiene: 1, tengo: 1, quiero: 1, sobre: 1, mas: 1, muy: 1, el: 1, la: 1, de: 1, en: 1, se: 1, me: 1, es: 1, un: 1, al: 1, lo: 1, le: 1, su: 1 };
+function palabrasBib(t) {
+  return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/)
+    .filter(function (w) { return w.length >= 3 && !VACIAS_BIB[w]; })
+    .map(function (w) { return w.length > 4 ? w.replace(/(ando|iendo|aron|ar|er|ir|as|es|os|a|o|e|s)$/, '').slice(0, 6) : w; });
+}
+
+function buscarBiblioteca(consulta, max) {
+  var q = palabrasBib(consulta);
+  if (!q.length) return [];
+  var res = [];
+  indiceBiblioteca().documentos.forEach(function (d) {
+    (d.trozos || []).forEach(function (t) {
+      var cab = palabrasBib(t.titulo + ' ' + t.seccion), cuerpo = {}, p = 0;
+      palabrasBib(t.texto).forEach(function (w) { cuerpo[w] = (cuerpo[w] || 0) + 1; });
+      q.forEach(function (w) { if (cab.indexOf(w) >= 0) p += 3; if (cuerpo[w]) p += 1 + Math.min(2, cuerpo[w] - 1) * 0.25; });
+      if (p >= 2) res.push({ p: p, doc: t.doc, titulo: t.titulo, seccion: t.seccion, texto: t.texto });
+    });
+  });
+  res.sort(function (a, c) { return c.p - a.p; });
+  return res.slice(0, max || 3).map(function (r) { return { doc: r.doc, titulo: r.titulo, seccion: r.seccion, texto: r.texto, puntos: Math.round(r.p * 10) / 10 }; });
+}
+
+// Caché en trozos de 90 KB (CacheService guarda hasta 100 KB por clave), 6 horas.
+function ponerEnCache(clave, texto) {
+  var c = CacheService.getScriptCache(), partes = Math.ceil(texto.length / 90000), o = {};
+  for (var i = 0; i < partes; i++) o[clave + '_' + i] = texto.slice(i * 90000, (i + 1) * 90000);
+  o[clave + '_n'] = String(partes);
+  try { c.putAll(o, 21600); } catch (x) { /* si no cabe, se lee de Drive */ }
+}
+function sacarDeCache(clave) {
+  var c = CacheService.getScriptCache(), n = Number(c.get(clave + '_n') || 0);
+  if (!n) return null;
+  var ks = []; for (var i = 0; i < n; i++) ks.push(clave + '_' + i);
+  var v = c.getAll(ks), s = '';
+  for (var j = 0; j < n; j++) { if (v[ks[j]] === undefined || v[ks[j]] === null) return null; s += v[ks[j]]; }
+  return s;
+}
+
+// Límite por celular: por minuto y por día (evita gastar la cuota gratis de Google y de la IA).
+function limitar(tipo, dispositivo, porMinuto, porDia) {
+  if (!/^[a-zA-Z0-9-]{8,64}$/.test(dispositivo)) throw err('Celular no identificado', 400);
+  var c = CacheService.getScriptCache(), ahora = new Date();
+  var km = 'lim_' + tipo + '_' + dispositivo + '_' + Math.floor(ahora.getTime() / 60000);
+  var kd = 'lim_' + tipo + '_' + dispositivo + '_' + Utilities.formatDate(ahora, 'America/Bogota', 'yyyyMMdd');
+  var m = Number(c.get(km) || 0), d = Number(c.get(kd) || 0);
+  if (m >= porMinuto) throw err('Vas muy rápido: espera un minuto y vuelve a intentar.', 429);
+  if (d >= porDia) throw err('Se acabó el cupo de hoy para este celular. Mañana se renueva.', 429);
+  c.put(km, String(m + 1), 120); c.put(kd, String(d + 1), 86400);
+}
+
+// ---------------------------------------------------------------------
+//  Cerebro del agente con IA (opcional). Las claves viven en Propiedades del script:
+//    GEMINI_KEY  (formato nuevo «AQ.…» o «AIza…»; API nativa con encabezado x-goog-api-key)
+//    NUBE_KEY    (Groq, de respaldo)   ·   GEMINI_MODELO / NUBE_MODELO (opcionales)
+//  La IA solo redacta con los HECHOS que manda la app y los trozos de la biblioteca: no inventa datos.
+// ---------------------------------------------------------------------
+var INSTRUCCIONES_IA = [
+  'Eres el Agente Paletizado del CEDI (Paletizado 3D). Respondes en español sencillo de Colombia, corto y claro, paso a paso cuando ayuda.',
+  'Reglas: 1) Usa SOLO los HECHOS DE LA APP y los FRAGMENTOS DE LA BIBLIOTECA que te dan; si un número no está ahí, no lo inventes y di qué dato falta.',
+  '2) Si para responder falta un dato importante (pasillo, pedido, zona), haz UNA pregunta corta.',
+  '3) Propones, no ejecutas: la reubicación la aprueba el supervisor y el cambio en el WPMS lo hace el CEDI.',
+  '4) No inventes reglas del CEDI (altura y peso máximos, mezclas): si no están en los hechos, dilo.',
+  '5) Si la pregunta no tiene que ver con logística, la app o el CEDI, responde breve y vuelve al tema.',
+  '6) Máximo 8 líneas. Sin saludos largos. Si usaste un fragmento de la biblioteca, nómbralo al final como «Fuente: …».',
+].join('\n');
+
+function agenteIA(b) {
+  var pr = PropertiesService.getScriptProperties();
+  var gk = pr.getProperty('GEMINI_KEY'), qk = pr.getProperty('NUBE_KEY');
+  if (!gk && !qk) throw err('La IA no está configurada en la nube (faltan GEMINI_KEY o NUBE_KEY).', 503);
+  var pregunta = String(b.mensaje || '').trim().slice(0, 1200);
+  if (pregunta.length < 2) throw err('Pregunta vacía', 400);
+  var hechos = String(b.hechos || '').slice(0, 6000);
+  var historial = (Array.isArray(b.historial) ? b.historial.slice(-8) : []).map(function (m) {
+    return { de: m && m.de === 'agente' ? 'agente' : 'yo', texto: String((m && m.texto) || '').slice(0, 600) };
+  });
+  var trozos = buscarBiblioteca(pregunta + ' ' + (b.tema || ''), 3);
+  var contexto = 'HECHOS DE LA APP (datos reales tomados en el CEDI):\n' + (hechos || '(no se enviaron)') +
+    '\n\nFRAGMENTOS DE LA BIBLIOTECA:\n' + (trozos.length ? trozos.map(function (t) { return '[' + t.titulo + ' › ' + t.seccion + ']\n' + t.texto; }).join('\n\n') : '(ninguno pertinente)');
+  var errores = [];
+  if (gk) { try { return { texto: gemini(gk, pr.getProperty('GEMINI_MODELO'), contexto, historial, pregunta), modelo: 'gemini', fuentes: trozos.map(function (t) { return t.titulo + ' › ' + t.seccion; }) }; } catch (x) { errores.push('Gemini: ' + x.message); } }
+  if (qk) { try { return { texto: groq(qk, pr.getProperty('NUBE_MODELO'), contexto, historial, pregunta), modelo: 'groq', fuentes: trozos.map(function (t) { return t.titulo + ' › ' + t.seccion; }) }; } catch (x) { errores.push('Groq: ' + x.message); } }
+  throw err('La IA no respondió (' + errores.join(' · ').slice(0, 200) + ')', 502);
+}
+
+function modeloGemini(clave, fijo) {
+  if (fijo) return fijo;
+  var c = CacheService.getScriptCache(), m = c.get('gemini_modelo');
+  if (m) return m;
+  m = 'gemini-2.5-flash';
+  try {
+    var r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': clave }, muteHttpExceptions: true });
+    if (r.getResponseCode() === 200) {
+      var lista = (JSON.parse(r.getContentText()).models || []).map(function (x) { return String(x.name || '').replace('models/', ''); })
+        .filter(function (n) { return /^gemini-\d+(\.\d+)?-flash(-lite)?$/.test(n); });
+      lista.sort(function (a, b) { var va = parseFloat(a.split('-')[1]), vb = parseFloat(b.split('-')[1]); return vb - va || (a.indexOf('lite') >= 0) - (b.indexOf('lite') >= 0); });
+      if (lista.length) m = lista[0];
+    }
+  } catch (x) { /* se queda con el de siempre */ }
+  c.put('gemini_modelo', m, 86400);
+  return m;
+}
+
+function gemini(clave, fijo, contexto, historial, pregunta) {
+  var modelo = modeloGemini(clave, fijo);
+  var contenidos = historial.map(function (m) { return { role: m.de === 'agente' ? 'model' : 'user', parts: [{ text: m.texto }] }; });
+  contenidos.push({ role: 'user', parts: [{ text: contexto + '\n\nPREGUNTA: ' + pregunta }] });
+  var r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + modelo + ':generateContent', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': clave },
+    payload: JSON.stringify({ systemInstruction: { parts: [{ text: INSTRUCCIONES_IA }] }, contents: contenidos, generationConfig: { temperature: 0.3, maxOutputTokens: 700 } }),
+  });
+  var code = r.getResponseCode();
+  if (code === 429) throw err('cupo de Gemini agotado por ahora', 429);
+  if (code !== 200) throw err('respuesta ' + code, 502);
+  var j = JSON.parse(r.getContentText()), c = (j.candidates || [])[0];
+  var t = c && c.content && (c.content.parts || []).map(function (p) { return p.text || ''; }).join('').trim();
+  if (!t) throw err('respuesta vacía', 502);
+  return t;
+}
+
+function groq(clave, fijo, contexto, historial, pregunta) {
+  var msgs = [{ role: 'system', content: INSTRUCCIONES_IA }].concat(historial.map(function (m) { return { role: m.de === 'agente' ? 'assistant' : 'user', content: m.texto }; }));
+  msgs.push({ role: 'user', content: contexto + '\n\nPREGUNTA: ' + pregunta });
+  var r = UrlFetchApp.fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + clave },
+    payload: JSON.stringify({ model: fijo || 'llama-3.3-70b-versatile', messages: msgs, temperature: 0.3, max_tokens: 700 }),
+  });
+  var code = r.getResponseCode();
+  if (code === 429) throw err('cupo de Groq agotado por ahora', 429);
+  if (code !== 200) throw err('respuesta ' + code, 502);
+  var t = ((JSON.parse(r.getContentText()).choices || [])[0] || {}).message;
+  t = t && String(t.content || '').trim();
+  if (!t) throw err('respuesta vacía', 502);
+  return t;
 }
 
 // ---------------------------------------------------------------------
@@ -507,6 +809,11 @@ function tabla(nombre) {
   var nombres = cols.map(function (c) { return c.replace(/^[*~]/, ''); });
   var esJson = cols.map(function (c) { return c.charAt(0) === '*'; });
   var hoja = hojaCalculo().getSheetByName(nombre);
+  if (!hoja && TABLAS_AUTO.indexOf(nombre) >= 0) {
+    hoja = hojaCalculo().insertSheet(nombre);
+    hoja.getRange(1, 1, 1, nombres.length).setValues([nombres]).setFontWeight('bold');
+    hoja.setFrozenRows(1);
+  }
   if (!hoja) throw err('Falta la pestaña ' + nombre + ': ejecuta inicializar()', 503);
   var filas = null;
 

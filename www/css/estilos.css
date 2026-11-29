@@ -109,3 +109,56 @@ label.check input { width: 24px; height: 24px; }
 label.archivo { display: inline-flex; align-items: center; cursor: pointer; }
 .nota.bien { color: var(--verde); font-weight: 600; }
 .palet-arm { border-top: 1px solid #ddd; margin-top: 12px; padding-top: 8px; }
+
+/* Agente conversacional: pasos de las tareas, voz y calificación */
+.pasos-agente { margin: 6px 0 2px; padding-left: 0; list-style: none; display: grid; gap: 6px; }
+.pasos-agente .paso { border-left: 3px solid var(--borde); padding: 2px 0 2px 8px; font-size: 14px; }
+.pasos-agente .paso b { display: block; font-weight: 600; }
+.pasos-agente .paso span { display: block; margin-top: 2px; overflow-wrap: anywhere; }
+.pasos-agente .paso.listo { border-color: #2e7d32; }
+.pasos-agente .paso.trabajando { border-color: #f9a825; }
+.pasos-agente .paso.error { border-color: #c62828; }
+.pasos-agente .paso.omitido, .pasos-agente .paso.pendiente { opacity: .6; }
+.calificar { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+.calificar .mini { border: 1px solid var(--borde); background: transparent; border-radius: 8px; padding: 2px 8px; font-size: 14px; cursor: pointer; }
+.voz-agente { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.voz-agente .chk { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; }
+.msg .rapidas { margin-top: 6px; }
+
+/* ---- Armar a pedido en 3D (tiempo real) ---- */
+.ap-progreso { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; }
+.ap-barra { flex: 1 1 160px; height: 10px; background: #e3e8ee; border-radius: 6px; overflow: hidden; }
+.ap-barra i { display: block; height: 100%; width: 0; background: var(--azul2); transition: width .15s; }
+.ap-visor { min-height: 280px; touch-action: none; }
+.ap-visor canvas { display: block; width: 100% !important; }
+.ap-controles { display: flex; flex-wrap: wrap; align-items: end; gap: 6px; margin: 8px 0 4px; }
+.ap-controles .boton { margin: 0; min-width: 52px; font-size: 18px; }
+.ap-vel { font-size: 13px; }
+.ap-vel select { min-height: 44px; }
+.ap-rango { display: block; margin: 6px 0; }
+.ap-rango input { width: 100%; min-height: 36px; }
+.ap-caja { background: var(--fondo); border-radius: 10px; padding: 8px 12px; margin: 8px 0; min-height: 56px; }
+.ap-caja p { margin: 2px 0; }
+.ap-grupos { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.ap-grupos .boton.activa { background: var(--azul2); color: #fff; }
+#apMetricas .cifra span { display: block; }
+
+/* ---- Armar a pedido: pedidos de prueba, recorrido y reubicación ---- */
+.ap-prueba { border: 1px dashed var(--borde); border-radius: 10px; padding: 8px 12px; margin: 8px 0; }
+.ap-prueba h3 { margin: 4px 0; }
+.ap-lista-arts { max-height: 320px; overflow-y: auto; display: grid; gap: 4px; margin: 6px 0; }
+.ap-art { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid #eef1f4; }
+.ap-art span { min-width: 0; overflow-wrap: anywhere; }
+.ap-art input, .ap-borrador input { width: 72px; min-height: 40px; }
+.ap-borrador { width: 100%; margin: 6px 0; }
+.ap-ruta { border-top: 1px solid #ddd; margin-top: 12px; padding-top: 8px; }
+.ap-mapa-caja { overflow-x: auto; }
+.ap-mapa { display: block; max-width: 100%; height: auto; min-width: 280px; }
+.ap-paradas, .ap-paradas ol { padding-left: 20px; margin: 4px 0; }
+.ap-paradas li { margin: 3px 0; overflow-wrap: anywhere; }
+.ap-clase { color: #fff; border-radius: 6px; padding: 0 6px; font-size: 12px; font-weight: 700; }
+.ap-comparar { width: 100%; margin: 6px 0; }
+.ap-comparar caption { text-align: left; font-weight: 700; }
+.ap-comparar td.mejor { color: var(--verde); font-weight: 700; }
+.ap-comparar td.peor { color: #c62828; font-weight: 700; }
+.ap-comparar td.compensa { color: #b26a00; font-weight: 700; }

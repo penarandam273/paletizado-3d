@@ -1,0 +1,90 @@
+{
+ "version": 1,
+ "documentos": [
+  {
+   "nombre": "bodega-inventarios.md",
+   "titulo": "Inventarios y logística de bodega",
+   "bytes": 2753
+  },
+  {
+   "nombre": "cadena-de-suministro.md",
+   "titulo": "Especialista en cadena de suministro",
+   "bytes": 2469
+  },
+  {
+   "nombre": "dashboards.md",
+   "titulo": "Dashboards en Excel",
+   "bytes": 1904
+  },
+  {
+   "nombre": "datos-y-pruebas.md",
+   "titulo": "Datos del artículo, reglas del CEDI y validación del paletizado",
+   "bytes": 8088
+  },
+  {
+   "nombre": "demanda-e-inventarios.md",
+   "titulo": "Planificación de demanda e inventarios",
+   "bytes": 1958
+  },
+  {
+   "nombre": "distribucion-y-transporte.md",
+   "titulo": "Distribución, transporte y entregas",
+   "bytes": 2761
+  },
+  {
+   "nombre": "estadistica.md",
+   "titulo": "Estadística aplicada (Excel)",
+   "bytes": 1902
+  },
+  {
+   "nombre": "excel.md",
+   "titulo": "Experto en Excel",
+   "bytes": 4763
+  },
+  {
+   "nombre": "fichas-del-agente.md",
+   "titulo": "Fichas del agente de Paletizado 3D",
+   "bytes": 40566
+  },
+  {
+   "nombre": "mejora-continua-y-tiempos.md",
+   "titulo": "Management logístico, propuestas de mejora y desarrollo de la app – Cronómetro CEDI",
+   "bytes": 3920
+  },
+  {
+   "nombre": "motor-de-arrume.md",
+   "titulo": "Motor de arrume de palets (conformación de estibas)",
+   "bytes": 9793
+  },
+  {
+   "nombre": "paletizado-cedi.md",
+   "titulo": "Agente del proyecto Paletizado 3D (CEDI ATS R10 Valledupar)",
+   "bytes": 2111
+  },
+  {
+   "nombre": "powerbi.md",
+   "titulo": "Power BI y Power Query",
+   "bytes": 2477
+  },
+  {
+   "nombre": "recibo-de-mercancia.md",
+   "titulo": "Recibo de mercancía y conferencia (auditoría) de recibo",
+   "bytes": 2880
+  },
+  {
+   "nombre": "redaccion.md",
+   "titulo": "Redacción de trabajo (correos, informes, actas)",
+   "bytes": 2010
+  },
+  {
+   "nombre": "reubicacion-por-pasillos.md",
+   "titulo": "Reubicación de artículos por pasillo para una buena conformación de palets",
+   "bytes": 13036
+  },
+  {
+   "nombre": "diagnostico-y-verificacion.md",
+   "titulo": "Diagnóstico y verificación de artículos y posiciones",
+   "bytes": 3833
+  }
+ ]
+}

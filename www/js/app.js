@@ -9,10 +9,16 @@ import { leerListaPedido, lineasDesdeFilas, unirLineas, totalesPedido, armarPedi
 import { leerArchivo, aCSV, leerCSV } from './datos/importar.js';
 import { guardar, leer, borrarTodo } from './datos/almacen.js';
 import { dibujar3D, dibujarCapa, nivelesDe, colorDe, grabarVideo, formatoVideo } from './visor.js';
+import { tarjetaArmarPedido, conectarArmarPedido } from './armar-pedido.js';
+import { pedidoDePrueba, recorridoDePedido, filasPedido, lineasDeFilas, paradasParaAgente, idPedidoPrueba, esPedidoPrueba } from './motor/recorrido.js';
 import { BIBLIOTECA } from './biblioteca.js';
 import { hojasExcel, libroExcel, textoDiagnostico, guardarArchivo, nombreArchivo, aBase64 } from './exportar.js';
 import { generarLayout, mezclar, estadoDe, agregarPosiciones, posicionesDisponibles, borrarPosicion, esAgregada, cuenta, POSICIONES_BASE, catalogo, revisarDatos, COLUMNAS, ZONAS, aMilimetros, desdeMilimetros } from './datos/layout.js';
 import { noSupo, diagnostico, responder } from './agente.js';
+import { conversar, htmlMensaje } from './agente-conversa.js';
+import { nuevaMemoria } from './agente-tareas.js';
+import { voz } from './agente-voz.js';
+import { diagnosticar, filasVerificacion } from './agente-diagnostico.js';
 import { FUNCION, NUBE, llamar, idDispositivo, plataforma, enLinea, iniciarSesion, sesionVigente, cerrarSesion, tokenDeLaDireccion, enlaceTarea, mensajeWhatsApp, accesoAdmin, adminGuardado, guardarAdmin, mensajeAdmin } from './datos/nube.js';
 
 export const REPO = 'penarandam273/paletizado-3d';
@@ -44,6 +50,9 @@ const estado = {
   esPropietario: !!leer('sesion', null), // cuenta principal: no se muestra a nadie
   sugPendientes: leer('sugPendientes', []),   // sugerencias escritas sin señal
   pregPendientes: leer('pregPendientes', []), // preguntas que el agente no supo, para enviar
+  agenteMem: leer('agenteMem', null) || nuevaMemoria(), // memoria de la conversación (pasillo, pedido, pregunta pendiente)
+  chat: leer('chatAgente', []),               // conversación con el agente (se guarda en el celular)
+  verificaciones: leer('verificaciones', {}), // posiciones verificadas en piso { CODIGO: { estado, por, fecha, sync } }
   configVersion: leer('configVersion', 0),    // versión de los ajustes compartidos aplicada
   sincronizando: false,
 };
@@ -98,11 +107,73 @@ function revivir() {
 }
 
 function contexto() {
-  return { filas: estado.filas, posiciones: estado.posiciones, propuesta: estado.propuesta, pedidos: estado.pedidos, palet: estado.palet, paletConfirmado: estado.paletConfirmado, conocimiento: estado.conocimiento };
+  return { filas: estado.filas, posiciones: estado.posiciones, propuesta: estado.propuesta, pedidos: estado.pedidos, palet: estado.palet, paletConfirmado: estado.paletConfirmado, conocimiento: estado.conocimiento,
+    simularPedido: (pedido, estibas) => simular(pedido, estibas),
+    verificaciones: estado.verificaciones, agregarPedido: (lineas) => agregarPedidoPrueba(lineas),
+    // De «Armar a pedido en 3D» (motor/recorrido.js): pedido de prueba realista y recorrido de picking de un pedido.
+    crearPedidoPrueba: (op) => crearPedidoPrueba(op), recorridoPedido: (id) => recorridoPedidoApp(id) };
+}
+
+// Pedido de prueba creado por el agente: se agrega a «Pedidos» (reemplaza uno con el mismo número).
+function agregarPedidoPrueba(lineas) {
+  if (!lineas?.length) return;
+  const id = String(lineas[0].PEDIDO);
+  estado.pedidos = [...estado.pedidos.filter((l) => String(l.PEDIDO) !== id), ...lineas];
+  guardar('pedidos', estado.pedidos);
+}
+
+// Quita un pedido de prueba (solo los PRUEBA-…) de «Pedidos».
+function quitarPedidoPrueba(id) {
+  if (!esPedidoPrueba(id)) return;
+  estado.pedidos = estado.pedidos.filter((l) => String(l.PEDIDO) !== String(id));
+  guardar('pedidos', estado.pedidos);
+}
+// Para el agente: { cajas, zona, pasillo, estibas, id } → { lineas: filas de «Pedidos» } o { lineas: [], motivo }.
+function crearPedidoPrueba({ cajas = 60, zona = null, pasillo = null, estibas = 1, id = null } = {}) {
+  const info = infoArticulos();
+  const r = pedidoDePrueba(info, { cajas, seccion: zona && zona !== 'TODO' && !pasillo ? zona : '', pasillo: pasillo || '' });
+  if (!r.lineas.length) return { lineas: [], motivo: r.aviso || 'No hay artículos con datos completos en ese alcance.' };
+  return { lineas: filasPedido(r.lineas, info, { id: id || idPedidoPrueba(), estibas }) };
+}
+// Para el agente: recorrido de picking de un pedido de «Pedidos» → { paradas, inversiones, pasillos, sinUbicacion } o null.
+function recorridoPedidoApp(id) {
+  const filas = estado.pedidos.filter((l) => String(l.PEDIDO).trim() === String(id).trim());
+  if (!filas.length) return null;
+  const info = infoArticulos();
+  const { lineas, sinArticulo } = lineasDeFilas(filas, info);
+  const rec = recorridoDePedido(lineas, info);
+  return { paradas: paradasParaAgente(rec), inversiones: rec.inversiones, pasillos: rec.pasillos.map((g) => g.pasillo), sinUbicacion: [...sinArticulo, ...rec.sinUbicacion], avisos: rec.avisos };
+}
+
+// Verificación en piso de una posición (queda en el celular y, con señal, en la nube para todos).
+async function marcarVerificacion(codigo, estadoV) {
+  estado.verificaciones = { ...estado.verificaciones, [codigo]: { estado: estadoV, por: miNombre(), fecha: new Date().toISOString(), sync: false } };
+  guardar('verificaciones', estado.verificaciones);
+  notificar(`${codigo}: ${estadoV === 'VERIFICADA' ? 'verificada' : 'quedó con hallazgos'}.`, 'ok');
+  enviarVerificaciones();
+}
+async function enviarVerificaciones() {
+  if (!enLinea()) return;
+  for (const [codigo, v] of Object.entries(estado.verificaciones)) {
+    if (v.sync) continue;
+    try { await llamar('verificar', { codigo, estado: v.estado, por: v.por, fecha: v.fecha }); v.sync = true; } catch { break; }
+  }
+  guardar('verificaciones', estado.verificaciones);
+}
+async function cargarVerificaciones() {
+  if (!enLinea()) return;
+  try {
+    const r = await llamar('verificaciones');
+    for (const v of r.verificaciones || []) {
+      const mia = estado.verificaciones[v.codigo];
+      if (!mia || (mia.sync !== false && String(v.fecha) > String(mia.fecha))) estado.verificaciones[v.codigo] = { estado: v.estado, por: v.por, fecha: v.fecha, sync: true };
+    }
+    guardar('verificaciones', estado.verificaciones);
+  } catch { /* sin señal o nube vieja */ }
 }
 
 // ---------- Información compartida (una sola para todos) ----------
-const VERSION_APP = '0.8.4';
+const VERSION_APP = '0.9.0';
 function miNombre() { return estado.tarea?.asignado_a || (estado.esPropietario ? 'Administración' : estado.conSesion ? (adminGuardado()?.nombre || 'Administrador') : 'Este celular'); }
 function datosDe(f) { return Object.fromEntries(Object.entries(f).filter(([k]) => !k.startsWith('_'))); }
 function pendientes() { return estado.filas.filter((f) => f._pendiente); }
@@ -274,6 +345,7 @@ async function exportarExcel(base = 'paletizado-cedi', solo = null) {
   try {
     const todas = hojasExcel({ filas: estado.filas, posiciones: estado.posiciones, pedidos: estado.pedidos, propuesta: estado.propuesta,
       pruebaPedidos: estado.pruebaPedidos, diag: diagnostico(contexto()) });
+    todas.VERIFICACION = filasVerificacion(diagnosticar(estado.filas, () => true, estado.verificaciones), estado.verificaciones);
     const hojas = solo ? Object.fromEntries(solo.filter((k) => todas[k]).map((k) => [k, todas[k]])) : todas;
     await descargar(nombreArchivo(base, 'xlsx'), libroExcel(hojas));
   } catch (e) { notificar(e.message || String(e), 'error'); }
@@ -445,10 +517,10 @@ const pantallas = {
 
   agente() {
     const d = diagnostico(contexto());
-    const chat = (estado.chat || []).map((m) => `<div class="msg ${m.de}">${m.texto.map((l) => `<p>${esc(l)}</p>`).join('')}</div>`).join('');
+    const chat = (estado.chat || []).map((m, i) => htmlMensaje(m, i)).join('');
     return `<section class="tarjeta">
       <h2>Agente Paletizado</h2>
-      <p class="nota">Revisa los datos tomados, propone mejoras y movimientos y responde preguntas. Funciona sin internet con las reglas del proyecto.</p>
+      <p class="nota">Revisa los datos tomados, propone mejoras y movimientos, resuelve tareas grandes paso a paso y responde preguntas. Funciona sin internet con su biblioteca; con señal también consulta la biblioteca en Google Drive.</p>
       <div class="cifras">
         <div class="cifra"><b>${d.av.revisadas} / ${d.av.total}</b><span>posiciones revisadas</span></div>
         <div class="cifra"><b>${d.av.COMPLETA}</b><span>completas</span></div>
@@ -462,9 +534,10 @@ const pantallas = {
     </section>
     <section class="tarjeta">
       <h2>Pregúntale al agente</h2>
-      <div class="rapidas">${['¿Cómo voy?', '¿Qué mejoras hay?', '¿Qué movimientos hago primero?', '¿Qué aprendiste hoy?', '¿Cómo agrego o borro una posición?', '¿Qué significa BASE, MEDIO y TOPE?']
+      <div class="voz-agente" id="vozAgente" hidden><button class="boton" type="button" id="vozHablar" title="Dictar la pregunta">🎤 Hablar</button><label class="chk"><input type="checkbox" id="vozLeer" ${voz.leerRespuestas ? 'checked' : ''}> 🔊 Leer respuestas</label><label class="chk"><input type="checkbox" id="vozManos" ${voz.manosLibres ? 'checked' : ''}> Manos libres</label><button class="boton sec" type="button" id="vozCallar" title="Callar">🔇</button></div>
+      <div class="rapidas">${['¿Qué hago hoy?', 'Diagnostica cada artículo y posición', '¿Qué posiciones faltan por medir?', 'Crea un pedido de prueba de 80 cajas en 2 estibas', 'Muéstrame el recorrido', 'Propón la reubicación de un pasillo', 'Arma un pedido', '¿Cómo voy?', '¿Qué mejoras hay?', '¿Qué aprendiste hoy?', '¿Qué significa BASE, MEDIO y TOPE?']
         .map((q) => `<button class="boton sec" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
-      <div class="chat" id="chat">${chat || '<p class="nota">Ejemplos: "¿cómo voy en el pasillo 12?", "¿dónde va el aceite?", "¿qué movimientos hago en alimentos?"</p>'}</div>
+      <div class="chat" id="chat">${chat || '<p class="nota">Ejemplos: "propón la reubicación del pasillo 07", "arma el pedido 123 en 2 estibas", "¿qué falta por medir en lácteos?", "¿dónde va el aceite?"</p>'}</div>
       <form id="formChat" class="fila"><label>Tu pregunta<input id="pregunta" autocomplete="off" placeholder="Escribe aquí…"></label><button class="boton">Preguntar</button></form>
       <details class="mas"><summary>Biblioteca del agente (${BIBLIOTECA.length} fichas)</summary>
         <p class="nota">Toca un tema para leerlo. También puedes preguntar con tus palabras.</p>
@@ -592,7 +665,8 @@ const pantallas = {
       </div>
       <button class="boton" id="calcular">Calcular</button>
       <div id="resultadoCalc"></div>
-    </section>`;
+    </section>
+    ${tarjetaArmarPedido(ctxArmado())}`;
   },
 
   sugerencias() {
@@ -714,9 +788,14 @@ function infoArticulos() {
   const m = new Map();
   for (const p of estado.posiciones) {
     if (p.faltan.length || m.has(p.art.codigo)) continue;
-    m.set(p.art.codigo, { art: p.art, ia: p.ia, clase: p.clase, seccion: p.fila.SECCION, secuencia: Number(p.fila.SECUENCIA_RUTA) || 0, ubicacion: p.fila.CODIGO });
+    m.set(p.art.codigo, { art: p.art, ia: p.ia, clase: p.clase, seccion: p.fila.SECCION, secuencia: Number(p.fila.SECUENCIA_RUTA) || 0, ubicacion: p.fila.CODIGO, lineas: p.lineas || 0 });
   }
   return m;
+}
+
+// Lo que necesita «Armar a pedido en 3D» (módulo aparte: armar-pedido.js).
+function ctxArmado() {
+  return { estado, articulosMedidos, infoArticulos, esc, fmt, colorDe: (c) => colorDe(c, estado.colores), confirmar, notificar, descargar, agregarPedido: agregarPedidoPrueba, quitarPedido: quitarPedidoPrueba };
 }
 
 function guardarPedidoCalc(lineas) {
@@ -844,8 +923,9 @@ async function mostrarEstiba(cont, estiba, titulo = '') {
   });
 }
 
-function simular(pedido) {
-  const lineas = estado.pedidos.filter((l) => String(l.PEDIDO).trim() === pedido);
+function simular(pedido, estibas = null) {
+  // estibas (1 o 2): el agente puede armar el mismo pedido en 1 o 2 estibas a la vez para comparar
+  const lineas = estado.pedidos.filter((l) => String(l.PEDIDO).trim() === pedido).map((l) => (estibas ? { ...l, ESTIBAS_TAREA: estibas } : l));
   const actual = simularPedido(lineas, mapaActual(), estado.palet, estado.reglas);
   const mp = mapaPropuesto();
   const propuesta = mp ? simularPedido(lineas, mp, estado.palet, estado.reglas) : null;
@@ -933,8 +1013,12 @@ function panelEnsenar() {
     <h3>Nueva lección</h3>
     <form id="formLeccion"><label>Pregunta o tema<input name="titulo" required minlength="4" maxlength="120" placeholder="Ej: ¿A qué hora se cierra el recibo?"></label>
       <label>Lo que debe responder<textarea name="contenido" rows="3" required minlength="10" maxlength="2000"></textarea></label><button class="boton">Guardar lección</button></form>
+    <h3>Biblioteca en Google Drive</h3>
+    <p class="nota">Los documentos largos del agente (motor de arrume, reubicación, inventarios, distribución, Excel, recibo…) se guardan en la carpeta «Paletizado 3D - biblioteca (no borrar)» del Drive de la nube. El agente los consulta cuando hay señal; sin señal usa su biblioteca de este celular.</p>
+    <p class="nota" id="bibEstado">${estado.bibEstado ? `En Drive: ${estado.bibEstado.documentos} documentos (${estado.bibEstado.trozos} trozos)${estado.bibEstado.ia && (estado.bibEstado.ia.gemini || estado.bibEstado.ia.groq) ? ' · IA de la nube activa' : ' · IA de la nube sin configurar (opcional)'}.` : 'Toca «Revisar» para ver el estado.'}</p>
+    <div class="rapidas"><button class="boton" type="button" id="bibSubir">Subir biblioteca a Drive</button><button class="boton sec" type="button" id="bibRevisar">Revisar</button></div>
     <details class="mas"><summary>Lo que ya aprendió (${lecciones.length})</summary>
-      ${lecciones.map((k) => `<div class="sug"><small>${esc(k.fecha)} · ${{ ensenado: 'Enseñado', copilot: 'Aprendido en Copilot' }[k.origen] || 'Aprendizaje diario'} · ${esc(k.tema)}</small><p><b>${esc(k.titulo)}</b></p><p>${esc(k.contenido.slice(0, 300))}${k.contenido.length > 300 ? '…' : ''}</p>${k.id ? `<button class="boton peligro" data-olvidar="${k.id}">Olvidar</button>` : ''}</div>`).join('') || '<p class="nota">Nada todavía.</p>'}
+      ${lecciones.map((k) => `<div class="sug"><small>${esc(k.fecha)} · ${{ ensenado: 'Enseñado', copilot: 'Aprendido en Copilot', proceso: 'Lección de una tarea' }[k.origen] || 'Aprendizaje diario'} · ${esc(k.tema)}</small><p><b>${esc(k.titulo)}</b></p><p>${esc(k.contenido.slice(0, 300))}${k.contenido.length > 300 ? '…' : ''}</p>${k.id ? `<button class="boton peligro" data-olvidar="${k.id}">Olvidar</button>` : ''}</div>`).join('') || '<p class="nota">Nada todavía.</p>'}
     </details></section>`;
 }
 
@@ -1180,13 +1264,46 @@ function csvToma() {
   return aCSV(tomadas.map((f) => ({ ...f, ESTADO: f.ESTADO === 'DIVIDIDA' ? 'DIVIDIDA' : estadoDe(f) })), COLUMNAS.map((c) => [c, c]));
 }
 
-function preguntar(texto) {
-  if (!texto.trim()) return;
-  const respuesta = responder(texto, contexto());
-  if (noSupo(respuesta)) { estado.pregPendientes = [...estado.pregPendientes, texto.slice(0, 300)].slice(-30); guardar('pregPendientes', estado.pregPendientes); enviarPendientesAgente(); }
-  estado.chat = [...(estado.chat || []), { de: 'yo', texto: [texto] }, { de: 'agente', texto: respuesta }].slice(-20);
-  mostrar('agente');
-  const c = $('#chat'); if (c) c.lastElementChild?.scrollIntoView({ block: 'nearest' });
+// Conversación con el agente: memoria, preguntas cortas, tareas paso a paso; con señal, Drive y la IA de la nube.
+let conversando = false;
+function pintarChat() {
+  const c = $('#chat');
+  if (!c || pestanaActual !== 'agente') return;
+  c.innerHTML = (estado.chat || []).map((m, i) => htmlMensaje(m, i)).join('');
+  c.lastElementChild?.scrollIntoView({ block: 'nearest' });
+}
+function guardarChat() { guardar('chatAgente', (estado.chat || []).filter((m) => !m.pensando).slice(-30)); guardar('agenteMem', estado.agenteMem); }
+async function preguntar(texto) {
+  texto = String(texto || '').trim();
+  if (!texto || conversando) return;
+  conversando = true;
+  const historial = (estado.chat || []).slice(-8);
+  const pensando = { de: 'agente', texto: ['Pensando…'], pensando: true };
+  estado.chat = [...(estado.chat || []), { de: 'yo', texto: [texto] }, pensando].slice(-30);
+  if (pestanaActual === 'agente') { pintarChat(); const q = $('#pregunta'); if (q) q.value = ''; }
+  let nuevos;
+  try {
+    nuevos = await conversar(texto, contexto(), estado.agenteMem, {
+      enLinea, historial, llamar: (accion, datos) => llamar(accion, datos),
+      alAvanzar: (parcial) => { Object.assign(pensando, parcial, { pensando: true }); pintarChat(); },
+    });
+  } catch (e) { nuevos = [{ de: 'agente', texto: [`Tuve un problema: ${e.message || e}. Intenta de nuevo.`] }]; }
+  if (nuevos.some((m) => m.noSupo)) { estado.pregPendientes = [...estado.pregPendientes, texto.slice(0, 300)].slice(-30); guardar('pregPendientes', estado.pregPendientes); enviarPendientesAgente(); }
+  estado.chat = [...estado.chat.filter((m) => m !== pensando), ...nuevos].slice(-30);
+  guardarChat();
+  conversando = false;
+  pintarChat();
+  if (voz.leerRespuestas && nuevos.length) {
+    const m = nuevos[nuevos.length - 1];
+    await voz.hablar([...(m.texto || []), ...(m.pasos || []).flatMap((p) => p.lineas || []).slice(0, 6), ...(m.opciones || []).map((o) => o.texto)]);
+    if (voz.manosLibres && pestanaActual === 'agente') escucharYPreguntar();
+  }
+}
+async function escucharYPreguntar() {
+  const b = $('#vozHablar'); if (b) b.textContent = '🎙️ Escuchando…';
+  const dicho = await voz.escuchar();
+  if (b) b.textContent = '🎤 Hablar';
+  if (dicho) preguntar(dicho);
 }
 
 // ---------- Navegación y eventos ----------
@@ -1402,6 +1519,34 @@ function conectar(tab) {
   }
   if (tab === 'agente') {
     document.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => preguntar(b.dataset.q)));
+    // Botones dentro del chat (opciones, ir a una pestaña, ver pedido en 3D, 👍/👎): un solo escuchador
+    $('#chat').addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.opc) preguntar(b.dataset.opc);
+      else if (b.dataset.irTab) mostrar(b.dataset.irTab);
+      else if (b.dataset.verPedido) { estado.pedidoSel = b.dataset.verPedido; mostrar('pedidos'); }
+      else if (b.dataset.marcar) { marcarVerificacion(b.dataset.marcar, b.dataset.estado); b.disabled = true; }
+      else if (b.dataset.exportar) exportarExcel('verificacion', ['VERIFICACION', 'DIAGNOSTICO', 'ARTICULOS', 'UBICACIONES']);
+      else if (b.dataset.calif) {
+        const i = Number(b.dataset.i), m = estado.chat[i]; if (!m) return;
+        m.calificado = b.dataset.calif;
+        if (b.dataset.calif === 'no') {
+          const q = [...estado.chat.slice(0, i)].reverse().find((x) => x.de === 'yo');
+          if (q) { estado.pregPendientes = [...estado.pregPendientes, `(No sirvió la respuesta) ${q.texto.join(' ')}`.slice(0, 300)].slice(-30); guardar('pregPendientes', estado.pregPendientes); enviarPendientesAgente(); }
+        }
+        guardarChat(); pintarChat();
+      }
+    });
+    voz.disponible().then((d) => {
+      const barra = $('#vozAgente'); if (!barra || (!d.hablar && !d.escuchar)) return;
+      barra.hidden = false;
+      if (!d.escuchar) { $('#vozHablar').hidden = true; $('#vozManos').closest('label').hidden = true; }
+      if (!d.hablar) $('#vozLeer').closest('label').hidden = true;
+      $('#vozHablar').addEventListener('click', escucharYPreguntar);
+      $('#vozLeer').addEventListener('change', (e) => voz.ponerLeer(e.target.checked));
+      $('#vozManos').addEventListener('change', (e) => { voz.ponerManos(e.target.checked); $('#vozLeer').checked = voz.leerRespuestas; if (e.target.checked) escucharYPreguntar(); });
+      $('#vozCallar').addEventListener('click', () => { voz.callar(); if (voz.manosLibres) { voz.ponerManos(false); $('#vozManos').checked = false; } });
+    });
     document.querySelectorAll('[data-ficha]').forEach((b) => b.addEventListener('click', () => {
       const f = BIBLIOTECA[Number(b.dataset.ficha)];
       estado.chat = [...(estado.chat || []), { de: 'yo', texto: [f.titulo] }, { de: 'agente', texto: [`${f.titulo}:`, ...f.texto] }].slice(-20);
@@ -1426,8 +1571,23 @@ function conectar(tab) {
       if (!(await confirmar('¿Olvidar esta lección? El agente deja de usarla en todos los celulares.'))) return;
       try { await llamar('olvidar', { id: Number(b.dataset.olvidar) }, await accesoAdmin()); notificar('Lección olvidada', 'ok'); cargarConocimiento(); } catch (err) { notificar(err.message, 'error'); }
     }));
+    $('#bibRevisar')?.addEventListener('click', async () => {
+      try { estado.bibEstado = await llamar('biblioteca_estado'); mostrar('agente'); } catch (err) { notificar(err.message, 'error'); }
+    });
+    $('#bibSubir')?.addEventListener('click', async (e) => {
+      e.target.disabled = true; e.target.textContent = 'Subiendo…';
+      try {
+        const indice = await (await fetch('biblioteca/indice.json')).json();
+        const documentos = [];
+        for (const d of indice.documentos) documentos.push({ nombre: d.nombre, contenido: await (await fetch('biblioteca/' + d.nombre)).text() });
+        const r = await llamar('biblioteca_importar', { documentos, reemplazar: true }, await accesoAdmin());
+        notificar(`Biblioteca en Drive: ${r.guardados} documentos guardados (${r.documentos} en total).`, 'ok');
+        estado.bibEstado = await llamar('biblioteca_estado'); mostrar('agente');
+      } catch (err) { notificar(err.message, 'error'); e.target.disabled = false; e.target.textContent = 'Subir biblioteca a Drive'; }
+    });
     if (estado.conSesion && !estado.preguntasAdmin) cargarPreguntasAdmin();
-    $('#diagExcel').addEventListener('click', () => exportarExcel('diagnostico', ['DIAGNOSTICO', 'ARTICULOS', 'REUBICACION']));
+    enviarVerificaciones().then(cargarVerificaciones);
+    $('#diagExcel').addEventListener('click', () => exportarExcel('diagnostico', ['DIAGNOSTICO', 'VERIFICACION', 'ARTICULOS', 'REUBICACION']));
     $('#diagCopiar').addEventListener('click', () => copiar(textoDiagnostico(diagnostico(contexto()))));
   }
   if (tab === 'ubicaciones') {
@@ -1454,6 +1614,7 @@ function conectar(tab) {
     if (estado.pedidoSel) mostrarPedido(estado.pedidoSel);
   }
   if (tab === 'calculadora') {
+    conectarArmarPedido(ctxArmado());
     const arts = articulosMedidos();
     const repintar = () => { const y = window.scrollY; mostrar('calculadora'); window.scrollTo(0, y); };
     const pintarSugeridos = () => {

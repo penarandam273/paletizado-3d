@@ -106,9 +106,10 @@ function buscarArticulo(texto, posiciones) {
 
 // Lecciones que enseñó la administración o que vienen de THEMENDO en Copilot, con la forma de las fichas.
 export function fichasEnsenadas(conocimiento = []) {
-  return conocimiento.filter((k) => k.origen === 'ensenado' || k.origen === 'copilot').map((k) => ({
-    tema: k.origen === 'copilot' ? 'Copilot' : 'Enseñado', titulo: k.titulo, claves: [],
-    texto: [k.contenido, k.origen === 'copilot' ? 'Esto lo aprendí de THEMENDO en Copilot.' : 'Esto me lo enseñó la administración.'],
+  const de = { copilot: ['Copilot', 'Esto lo aprendí de THEMENDO en Copilot.'], proceso: ['Lecciones', 'Esto lo aprendí al hacer una tarea parecida.'] };
+  return conocimiento.filter((k) => ['ensenado', 'copilot', 'proceso'].includes(k.origen)).map((k) => ({
+    tema: (de[k.origen] || ['Enseñado'])[0], titulo: k.titulo, claves: [],
+    texto: [k.contenido, (de[k.origen] || [null, 'Esto me lo enseñó la administración.'])[1]],
   }));
 }
 
@@ -146,7 +147,10 @@ export function responder(pregunta, ctx) {
   // Lo que la administración le enseñó va primero; después la biblioteca fija
   const fichas = buscarEnBiblioteca(pregunta, [...fichasEnsenadas(ctx.conocimiento), ...BIBLIOTECA]);
   const explicativa = /^(como|que es|que son|que significa|para que|por que|porque|cual es|cuales son|explica|se puede|puedo|donde (esta|veo|encuentro)|cuando)\b/.test(t.trim().replace(/^[¿?¡!\s]+/, ''));
-  if (fichas.length && fichas[0].puntos >= 3 && (explicativa || fichas[0].puntos >= 6) && !pasillo && !zona && !/donde va|donde ubic|donde pongo|donde deberia/.test(t)) {
+  // Si pregunta un dato puntual (una hora, un día, un nombre) y la ficha no lo trae, mejor decir que no sabe y pedir que se lo enseñen
+  const pideDato = /^(a que hora|que hora|que horario|hasta que hora|desde que hora|a partir de que hora|que dia|que dias|quien es|cual es el (telefono|numero|correo|celular))/.test(t.trim().replace(/^[¿?¡!\s]+/, ''));
+  const traeDato = fichas.length && /\d{1,2}(:\d{2})?\s?(a\.?\s?m|p\.?\s?m|h\b|horas)|\d{1,2}:\d{2}|lunes|martes|miercoles|miércoles|jueves|viernes|sabado|sábado|domingo/i.test(fichas[0].ficha.texto.join(' '));
+  if (fichas.length && fichas[0].puntos >= 3 && (explicativa || fichas[0].puntos >= 6) && (!pideDato || traeDato) && !pasillo && !zona && !/donde va|donde ubic|donde pongo|donde deberia/.test(t)) {
     return respuestaBiblioteca(fichas);
   }
 
@@ -218,7 +222,7 @@ export function responder(pregunta, ctx) {
       ctx.paletConfirmado ? 'Estos valores ya fueron confirmados en Ajustes.' : 'Ojo: son valores de ejemplo hasta que los confirmes con el CEDI en Ajustes.'];
   }
 
-  if (fichas.length) return respuestaBiblioteca(fichas);
+  if (fichas.length && (!pideDato || traeDato)) return respuestaBiblioteca(fichas);
 
   const saber = buscarConocimiento(pregunta, ctx.conocimiento || []);
   if (saber.length) return [...saber.flatMap((k) => [`${k.tema} — ${k.titulo} (${k.fecha}):`, k.contenido]), 'Esto viene del aprendizaje diario del agente.'];

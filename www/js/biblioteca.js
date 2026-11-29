@@ -3,6 +3,8 @@
 // Cada ficha: { tema, titulo, claves: palabras con que la buscan, texto: párrafos de la respuesta }.
 // Para agregar conocimiento, agrega una ficha aquí (las claves en minúscula y sin tildes).
 
+import { BIBLIOTECA_THEMENDO } from './biblioteca-themendo.js';
+
 export const BIBLIOTECA = [
   // ───────────── Uso de la app ─────────────
   { tema: 'App', titulo: 'Qué hace la app', claves: ['app', 'sirve', 'para que', 'objetivo', 'proyecto', 'que hace'], texto: [
@@ -213,6 +215,9 @@ export const BIBLIOTECA = [
   { tema: 'Investigación', titulo: 'Base teórica del cálculo', claves: ['mplp', 'dplp', 'guillotina', 'teoria', 'investigacion', 'paper'], texto: [
     'Un solo artículo: Manufacturer\'s Pallet Loading Problem (bloques y cortes de guillotina; Morabito, Lins, Birgin). Varios artículos: Distributor\'s Pallet Loading Problem, por capas con apoyo y compresión (Dell\'Amico y Magnani 2021). Slotting: SLAP con precedencia y peso (Trindade y otros 2021).'] },
 ];
+
+// Conocimiento de THEMENDO (motor, reubicación, cadena de suministro, inventarios, distribución, Excel, mejora continua, agente)
+BIBLIOTECA.push(...BIBLIOTECA_THEMENDO);
 
 const sinTildes = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const VACIAS = new Set(['como', 'para', 'que', 'cual', 'cuales', 'donde', 'cuando', 'porque', 'por', 'una', 'uno', 'unos', 'las', 'los', 'del', 'con', 'sin', 'este', 'esta', 'esto', 'eso', 'hay', 'hago', 'puedo', 'debo', 'tiene', 'tengo', 'quiero', 'sobre', 'mas', 'muy', 'app', 'la', 'el', 'de', 'en', 'se', 'me', 'mi', 'es', 'un', 'y', 'o', 'a', 'al', 'lo', 'le', 'su', 'sus']);

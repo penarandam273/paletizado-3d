@@ -51,6 +51,7 @@ class Estiba {
     this.puntos = [];          // [x, y, z] ordenados por z, luego y, luego x
     this.clavesPuntos = new Set();
     this.peso = 0;
+    this.sx = 0; this.sy = 0;  // momentos del peso (para armar balanceado)
     this.altura = 0;
     this.pisoPlano = 0;        // altura hasta donde se armó por capas completas
     this.sello = 0;
@@ -180,7 +181,14 @@ class Estiba {
         const ap = this.revisar(px, py, pz, dx, dy, dz, art, estricto);
         if (!ap) continue;
         const desperdicio = ((this.L - px) % dx) + ((this.W - py) % dy);
-        const puntaje = pz * 1e10 + py * 1e5 + px + desperdicio / 1e5 - (ap.area / (dx * dy)) * 1e-6;
+        let puntaje = pz * 1e10 + py * 1e5 + px + desperdicio / 1e5 - (ap.area / (dx * dy)) * 1e-6;
+        if (this.reglas.balancear) {
+          // Armado balanceado: a igual altura, prefiere la posición que deja el centro de gravedad más centrado
+          const m = this.peso + art.peso;
+          const cx = (this.sx + art.peso * (px + dx / 2)) / m, cy = (this.sy + art.peso * (py + dy / 2)) / m;
+          const desv = Math.max(Math.abs(cx - this.L / 2) / this.L, Math.abs(cy - this.W / 2) / this.W);
+          puntaje = pz * 1e10 + desv * 1e9 + (py * 1e3 + px) + desperdicio / 1e5;
+        }
         if (!mejor || puntaje < mejor.puntaje) mejor = { x: px, y: py, z: pz, dx, dy, dz, ...ap, puntaje };
       }
     }
@@ -198,6 +206,7 @@ class Estiba {
     this.cajas.push(caja);
     this.celdas(caja.x, caja.y, caja.dx, caja.dy, (k) => { if (!this.rejilla.has(k)) this.rejilla.set(k, []); this.rejilla.get(k).push(caja); });
     this.peso += art.peso;
+    this.sx += art.peso * (caja.x + caja.dx / 2); this.sy += art.peso * (caja.y + caja.dy / 2);
     this.altura = Math.max(this.altura, caja.z + caja.dz);
     // Peso hacia abajo
     if (caja.soportes.length) {

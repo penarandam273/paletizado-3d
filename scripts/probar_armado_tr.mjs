@@ -118,7 +118,10 @@ const listo = await p.innerText('#apProgreso');
 const total = Number((await p.innerText('.ap-rango')).match(/de (\d+)/)[1]);
 const largas = await p.evaluate(() => window.__largas.slice());
 const peorLarga = largas.length ? Math.max(...largas) : 0;
-ver(total >= 500, `pedido grande: ${total} cajas`);
+const veredicto = await p.innerText('.ap-veredicto');
+const nEst = (await p.$$eval('.ap-diag tbody tr', (f) => f.length).catch(() => 0));
+ver(total >= 80 && /SOBRAN \d+ CAJAS/.test(veredicto), `pedido grande (${grande.split('\n').length} líneas): ${total} cajas armadas y avisa lo que sobra («${veredicto.split('\n')[0]}»)`);
+ver(/m[aá]ximo 2 por pedido/.test(veredicto), 'respeta el máximo de 2 estibas por pedido');
 ver(msCalculo < 20000, `calcula y abre la vista en ${(msCalculo / 1000).toFixed(1)} s con CPU x4 (${listo.trim()})`);
 // Cuadros por segundo armando a 60 cajas/s y girando con el dedo
 const fps = async (accion, ms) => p.evaluate(async ({ ms }) => {

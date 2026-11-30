@@ -6,6 +6,7 @@ import { leerListaPedido } from './motor/pedido.js';
 import { grupoDeZona } from './motor/simulacion.js';
 import { cajasDePedido } from './motor/armado.js';
 import { armarEnSegundoPlano } from './motor/cliente.js';
+import { topePorGrupo } from './motor/validacion.js';
 import { crearVisorArmado, COLOR_CLASE } from './armado3d.js';
 import { pedidoDePrueba, seccionesConArticulos, recorridoDePedido, reubicarParaPedido, compararArmados, filasPedido, lineasDeFilas, idPedidoPrueba, esPedidoPrueba } from './motor/recorrido.js';
 
@@ -53,7 +54,7 @@ export function tarjetaArmarPedido(ctx) {
         <option value="crear" ${sel(p.fuente, 'crear')}>➕ Crear pedido de prueba</option>
         <option value="escribir" ${sel(p.fuente, 'escribir')}>Escribir artículos y cajas</option>
       </select></label>
-      <label>Estibas<select id="apEstibas"><option value="1" ${sel(p.estibas, 1)}>1 estiba</option><option value="2" ${sel(p.estibas, 2)}>2 estibas a la vez</option></select></label>
+      <label>Estibas del pedido (máximo 2)<select id="apEstibas"><option value="2" ${sel(p.estibas, 2)}>2 estibas (máximo)</option><option value="1" ${sel(p.estibas, 1)}>1 estiba</option></select></label>
       <label>Orden<select id="apOrden"><option value="ruta" ${sel(p.orden, 'ruta')}>Ruta de picking (como recoge el operador)</option><option value="optimo" ${p.orden === 'ruta' ? '' : 'selected'}>Pesado primero (óptimo)</option></select></label>
       <label>Cálculo<select id="apMotor"><option value="actual" ${p.motor === 'nuevo' ? '' : 'selected'}>Motor actual (predeterminado)</option><option value="nuevo" ${sel(p.motor, 'nuevo')}>Nuevo: capas + puntos extremos (no aplasta)</option></select></label>
       <label class="check"><input type="checkbox" id="apSeparar" ${p.separar === false ? '' : 'checked'}> Alimentos y no alimentos aparte</label>
@@ -230,7 +231,10 @@ async function armar(ctx, raiz) {
     return;
   }
   const { grupos, faltantes, recortado } = cajasDePedido(lineas, ctx.infoArticulos(), { separar: $('#apSeparar', raiz).checked, grupoDe: grupoDeZona });
-  const opciones = { estibas: Number($('#apEstibas', raiz).value) === 2 ? 2 : 1, orden: $('#apOrden', raiz).value === 'ruta' ? 'ruta' : 'optimo', topeMs: 20000 };
+  // Regla del CEDI: un pedido se arma en MÁXIMO 2 estibas. Con alimentos y no alimentos aparte, 1 estiba cada uno.
+  const estibasPedido = Number($('#apEstibas', raiz).value) === 2 ? 2 : 1;
+  const tope = topePorGrupo(grupos.size, Math.max(estibasPedido, Math.min(2, grupos.size)));
+  const opciones = { estibas: tope.porGrupo, maxEstibas: tope.porGrupo, orden: $('#apOrden', raiz).value === 'ruta' ? 'ruta' : 'optimo', topeMs: 20000 };
   const motor = $('#apMotor', raiz).value === 'nuevo' ? 'nuevo' : 'actual';
   const totalCajas = [...grupos.values()].reduce((s, g) => s + g.length, 0);
   const boton = $('#apArmar', raiz);
@@ -269,22 +273,143 @@ async function armar(ctx, raiz) {
   const extra = [...avisos];
   if (faltantes.length) extra.push(`Sin medidas o peso, no se armaron: ${faltantes.join(', ')}.`);
   if (recortado) extra.push('El pedido es muy grande: se armaron las primeras 3.000 cajas.');
-  mostrarResultados(ctx, raiz, resultados, extra);
+  if (!tope.alcanza) extra.unshift(`El pedido mezcla ${grupos.size} zonas que no pueden ir juntas: necesita al menos ${grupos.size} estibas (el máximo es 2).`);
+  mostrarResultados(ctx, raiz, resultados, extra, { pedidas: totalCajas, estibasPedidas: opciones.estibas, faltantes, maxPedido: 2 });
   mostrarRuta(ctx, raiz, lineas, { estibas: opciones.estibas, motor, separar: $('#apSeparar', raiz).checked });
 }
 
-function mostrarResultados(ctx, raiz, resultados, avisosExtra) {
-  const { esc } = ctx;
+// ---------------- Todo el pedido junto ----------------
+// Une los grupos (alimentos, no alimentos…) en una sola vista: estibas numeradas E1, E2… y el orden de
+// armado seguido (primero un grupo, luego el otro), para que se vean TODAS las cajas del pedido.
+export function unirGrupos(resultados) {
+  let off = 0, nEst = 0;
+  const estibas = [];
+  for (const r of resultados) {
+    const max = r.estibas.reduce((m, e) => e.cajas.reduce((mm, c) => Math.max(mm, c.ordenGlobal ?? c.orden ?? 0), m), 0);
+    for (const e of r.estibas) estibas.push({ ...e, zona: r.zona, numeroGrupo: e.numero, cajas: e.cajas.map((c) => ({ ...c, ordenGlobal: (c.ordenGlobal ?? c.orden ?? 0) + off })) });
+    off += max;
+    r.desde = nEst; nEst += r.estibas.length;
+  }
+  const pendientes = resultados.flatMap((r) => (r.pendientes || []).map((p) => ({ ...p, zona: r.zona })));
+  return { zona: 'Todo el pedido', estibas, pendientes, metodo: resultados[0]?.metodo || '' };
+}
+
+// Une las revisiones de cada grupo en una sola lista (una revisión está bien si está bien en todos).
+export function unirRevision(resultados, { pedidas, estibasPedidas, faltantes = [] }) {
+  const orden = [];
+  const porId = new Map();
+  let armadas = 0, pendientes = 0;
+  const listaPend = [];
+  for (const r of resultados) {
+    armadas += r.estibas.reduce((s, e) => s + e.cajas.length, 0);
+    pendientes += r.cajasPendientes || 0;
+    for (const p of r.pendientes || []) listaPend.push({ ...p, zona: r.zona });
+    for (const x of r.validacion?.revisiones || []) {
+      if (!porId.has(x.id)) { porId.set(x.id, { id: x.id, ok: true, critico: x.critico, texto: x.texto, malos: [], detalle: [] }); orden.push(x.id); }
+      const v = porId.get(x.id);
+      if (x.ok) continue;
+      v.ok = false;
+      v.malos.push(`${r.zona}: ${x.texto}`);
+      const glob = (t) => String(t).replace(/^Estiba (\d+)/, (_, n) => `E${(r.desde || 0) + Number(n)}`);
+      v.detalle.push(...x.detalle.map((d) => `${glob(d)} (${r.zona})`));
+    }
+  }
+  const revisiones = orden.map((id) => porId.get(id)).map((v) => ({ ...v, texto: v.ok ? v.texto : v.malos.join(' · ') }));
+  const cajas = revisiones.find((v) => v.id === 'cajas');
+  if (cajas) {
+    const ok = cajas.ok && !faltantes.length && armadas + pendientes === pedidas;
+    cajas.ok = ok;
+    cajas.texto = ok
+      ? (pendientes ? `Cuentas cuadran: ${armadas} cajas armadas + ${pendientes} para otra tarea = ${pedidas}, ninguna repetida` : `Las ${pedidas} cajas del pedido quedan armadas, cada una una sola vez`)
+      : `Cajas: ${armadas} armadas${pendientes ? ` + ${pendientes} para otra tarea` : ''} de ${pedidas} pedidas${faltantes.length ? ` (sin medidas: ${faltantes.slice(0, 5).join(', ')})` : ''}`;
+  }
+  const est = revisiones.find((v) => v.id === 'estibas');
+  const nEst = resultados.reduce((s, r) => s + r.estibas.length, 0);
+  if (est) {
+    const porGrupo = estibasPedidas * resultados.length;
+    est.ok = nEst <= porGrupo;
+    est.texto = est.ok ? `${nEst} estiba(s), como se pidió${resultados.length > 1 ? ` (${estibasPedidas} por grupo)` : ''}` : `Necesita ${nEst} estibas (se pidieron ${porGrupo}${resultados.length > 1 ? `: ${estibasPedidas} por grupo` : ''}): no cabe por altura o peso`;
+  }
+  const criticas = revisiones.filter((v) => v.critico && !v.ok).length;
+  const correcciones = resultados.flatMap((r) => (r.validacion?.correcciones || []).map((c) => `${r.zona}: ${String(c).replace(/^Estiba (\d+)/, (_, n) => `E${(r.desde || 0) + Number(n)}`)}`));
+  const soloTope = criticas > 0 && revisiones.every((v) => v.ok || !v.critico || v.id === 'tope');
+  return { revisiones, criticas, listo: criticas === 0, soloTope, correctas: revisiones.filter((v) => v.ok).length, total: revisiones.length, correcciones, armadas, pedidas, estibas: nEst, pendientes, listaPend };
+}
+
+// Por qué hacen falta más estibas: cuántas «llenan» las cajas por volumen y por peso.
+function porQueEstibas(resultados, palet) {
+  let vol = 0, peso = 0;
+  for (const r of resultados) for (const e of r.estibas) for (const c of e.cajas) { vol += c.dx * c.dy * c.dz; peso += c.peso; }
+  const util = palet.largo * palet.ancho * (palet.alturaMaxTotal - palet.altoBase);
+  return { porVolumen: util ? vol / util : 0, porPeso: palet.cargaMax ? peso / palet.cargaMax : 0 };
+}
+
+function mostrarResultados(ctx, raiz, resultados, avisosExtra, info = {}) {
+  const { esc, fmt, estado } = ctx;
   const salida = $('#apResultado', raiz);
+  const todo = unirGrupos(resultados);
+  const pedidas = info.pedidas ?? todo.estibas.reduce((s, e) => s + e.cajas.length, 0);
+  const rev = unirRevision(resultados, { pedidas, estibasPedidas: info.estibasPedidas || 1, faltantes: info.faltantes || [] });
+  const pq = porQueEstibas(resultados, estado.palet);
+  const icono = (v) => (v.ok ? '✅' : v.critico ? '⛔' : '⚠️');
+  const vistas = [{ titulo: `Todo el pedido · ${rev.armadas} cajas · ${todo.estibas.length} estibas`, r: todo }, ...(resultados.length > 1 ? resultados.map((r) => ({ titulo: `${r.zona} · ${r.estibas.reduce((s, e) => s + e.cajas.length, 0)} cajas · ${r.estibas.length} est.`, r })) : [])];
   salida.innerHTML = `
-    ${resultados.length > 1 ? `<div class="ap-grupos">${resultados.map((r, i) => `<button class="boton sec mini" data-apgrupo="${i}">${esc(r.zona)} · ${r.estibas.length} estibas</button>`).join('')}</div>` : ''}
+    <div class="ap-veredicto ${rev.listo ? 'listo' : rev.soloTope ? 'parcial' : 'no-listo'}" role="status">
+      <b>${rev.listo ? '✅ LISTO PARA EJECUTAR EN EL CEDI' : rev.soloTope ? `⚠️ ${todo.estibas.length} ESTIBA${todo.estibas.length === 1 ? '' : 'S'} LISTA${todo.estibas.length === 1 ? '' : 'S'} · SOBRAN ${rev.pendientes} CAJAS PARA OTRA TAREA` : '⛔ NO EJECUTAR TODAVÍA'}</b>
+      <span>${rev.correctas} de ${rev.total} revisiones correctas · ${rev.armadas} de ${rev.pedidas} cajas en ${todo.estibas.length} estiba${todo.estibas.length === 1 ? '' : 's'} (máximo ${info.maxPedido || 2} por pedido)</span>
+    </div>
+    ${rev.pendientes ? `<div class="aviso"><b>No caben en ${info.maxPedido || 2} estibas: ${rev.pendientes} cajas van en otra tarea</b> (en el CEDI la tarea se corta aquí y la siguiente sigue desde este punto de la ruta).
+      <div class="tabla-scroll"><table class="tabla ap-diag"><thead><tr><th>Artículo</th><th>Código</th><th>Ubicación</th><th>Zona</th><th>Cajas</th></tr></thead><tbody>${rev.listaPend.map((p) => `<tr><td>${esc(p.nombre || '')}</td><td>${esc(p.codigo)}</td><td>${esc(p.ubicacion || '')}</td><td>${esc(p.zona)}</td><td>${p.cajas}</td></tr>`).join('')}</tbody></table></div>
+      <p class="nota">Para que quepa más en 2 estibas: revisa la altura máxima en Ajustes (hoy ${fmt(estado.palet.alturaMaxTotal)} mm) si el CEDI permite más, o divide el pedido.</p></div>` : ''}
+    ${!rev.pendientes && rev.estibas > (info.estibasPedidas || 1) * resultados.length ? `<p class="nota">Por volumen las cajas llenan ${fmt(pq.porVolumen, 1)} estibas y por peso ${fmt(pq.porPeso, 1)} (altura máx. ${fmt(estado.palet.alturaMaxTotal)} mm, ${fmt(estado.palet.cargaMax || 0)} kg)${resultados.length > 1 ? ', y alimentos y no alimentos van aparte' : ''}. Una estiba mixta se llena entre 60 y 75 % porque quedan huecos, los delicados solo van arriba y los líquidos van de pie: por eso salen ${rev.estibas} estibas.</p>` : ''}
+    <details class="mas ap-revision" ${rev.listo ? '' : 'open'}><summary>Revisión antes de ejecutar (${rev.correctas}/${rev.total})</summary>
+      <ul class="ap-checks">${rev.revisiones.map((v) => `<li class="${v.ok ? 'ok' : v.critico ? 'mal' : 'aviso'}"><span>${icono(v)}</span><div>${esc(v.texto)}${v.detalle.length ? `<ul>${v.detalle.slice(0, 6).map((d) => `<li>${esc(d)}</li>`).join('')}</ul>` : ''}</div></li>`).join('')}</ul>
+      ${rev.correcciones.length ? `<p class="nota"><b>Corregido antes de mostrarlo:</b></p><ul class="ap-correcciones">${rev.correcciones.slice(0, 12).map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
+    </details>
+    ${tablaDiagnostico(ctx, todo)}
+    <div class="rapidas"><button class="boton sec mini" type="button" id="apInstructivo">Descargar instructivo de armado (CSV)</button></div>
+    ${vistas.length > 1 ? `<div class="ap-grupos">${vistas.map((v, i) => `<button class="boton sec mini" data-apgrupo="${i}">${esc(v.titulo)}</button>`).join('')}</div>` : ''}
     <div id="apGrupo"></div>`;
   const abrir = (i) => {
     salida.querySelectorAll('[data-apgrupo]').forEach((b) => b.classList.toggle('activa', Number(b.dataset.apgrupo) === i));
-    mostrarGrupo(ctx, raiz, resultados[i], [...avisosExtra, ...(resultados[i].advertencias || [])]);
+    const avisos = i === 0 ? avisosExtra : [...avisosExtra, ...(vistas[i].r.advertencias || [])];
+    mostrarGrupo(ctx, raiz, vistas[i].r, avisos);
   };
   salida.querySelectorAll('[data-apgrupo]').forEach((b) => b.addEventListener('click', () => abrir(Number(b.dataset.apgrupo))));
+  $('#apInstructivo', salida)?.addEventListener('click', () => descargarInstructivo(ctx, todo));
   abrir(0);
+}
+
+// Tabla para diagnosticar cada estiba: peso, altura, volumen, centro de gravedad y estado.
+function tablaDiagnostico(ctx, todo) {
+  const { esc, fmt, estado } = ctx;
+  const p = estado.palet;
+  const lim = estado.reglas?.desviacionCGMax ?? 0.1;
+  const filas = todo.estibas.map((e, i) => {
+    const peso = e.cajas.reduce((s, c) => s + c.peso, 0) + (p.tara || 0);
+    const alto = p.altoBase + e.cajas.reduce((m, c) => Math.max(m, c.z + c.dz), 0);
+    const vol = e.cajas.reduce((s, c) => s + c.dx * c.dy * c.dz, 0) / (p.largo * p.ancho * (p.alturaMaxTotal - p.altoBase));
+    const aplast = e.cajas.filter((c) => c.sobrecargada).length;
+    const cgMal = (e.desviacionCG ?? 0) > lim + 1e-9;
+    const malPeso = p.cargaMax && peso - (p.tara || 0) > p.cargaMax + 1e-6, malAlto = alto > p.alturaMaxTotal + 1e-6;
+    const ok = !cgMal && !aplast && !malPeso && !malAlto;
+    return `<tr><td><b>E${i + 1}</b></td><td>${esc(e.zona || '')}</td><td>${e.cajas.length}</td>
+      <td class="${malPeso ? 'peor' : ''}">${fmt(peso, 0)} kg${p.cargaMax ? `<small> ${fmt(((peso - (p.tara || 0)) / p.cargaMax) * 100)} %</small>` : ''}</td>
+      <td class="${malAlto ? 'peor' : ''}">${fmt(alto)} mm</td><td>${fmt(vol * 100)} %</td>
+      <td class="${cgMal ? 'peor' : 'mejor'}">${fmt((e.desviacionCG ?? 0) * 100, 1)} %</td><td>${ok ? '✅' : '⛔'}${aplast ? ` <small>${aplast} aplastada(s)</small>` : ''}</td></tr>`;
+  }).join('');
+  return `<div class="tabla-scroll"><table class="tabla ap-diag"><caption>Diagnóstico de estibas (peso, altura, volumen y centro de gravedad; máx. ${fmt(lim * 100)} %)</caption>
+    <thead><tr><th>Estiba</th><th>Zona</th><th>Cajas</th><th>Peso</th><th>Altura</th><th>Vol.</th><th>CG</th><th>Estado</th></tr></thead><tbody>${filas}</tbody></table></div>`;
+}
+
+// Instructivo para el piso: caja por caja, en orden, con estiba, posición y orientación.
+function descargarInstructivo(ctx, todo) {
+  const filas = [['ORDEN', 'ESTIBA', 'ZONA', 'CODIGO', 'ARTICULO', 'UBICACION', 'PESO_KG', 'CLASE', 'X_MM', 'Y_MM', 'Z_MM', 'LARGO_MM', 'ANCHO_MM', 'ALTO_MM', 'NIVEL', 'DELICADO', 'LIQUIDO', 'CARGA_ENCIMA_KG']];
+  const todas = todo.estibas.flatMap((e, i) => e.cajas.map((c) => ({ c, i, e }))).sort((a, b) => a.c.ordenGlobal - b.c.ordenGlobal);
+  for (const p of todo.pendientes || []) filas.push(['PENDIENTE', 'OTRA TAREA', p.zona || '', p.codigo, p.nombre || '', p.ubicacion || '', '', '', '', '', '', '', '', '', '', '', '', `${p.cajas} caja(s)`]);
+  for (const { c, i, e } of todas) filas.push([c.ordenGlobal, `E${i + 1}`, e.zona || '', c.codigo, c.nombre || '', c.ubicacion || '', c.peso, c.clase || '', Math.round(c.x), Math.round(c.y), Math.round(c.z), c.dx, c.dy, c.dz, c.nivelAltura || '', c.delicado ? 'SI' : 'NO', c.liquido ? 'SI' : 'NO', c.carga ?? '']);
+  const csv = filas.map((f) => f.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
+  if (ctx.descargar) ctx.descargar(`instructivo-armado-${new Date().toISOString().slice(0, 10)}.csv`, '\ufeff' + csv);
 }
 
 // Métricas de una estiba contando solo las cajas ya puestas (orden ≤ k).
@@ -316,7 +441,7 @@ async function mostrarGrupo(ctx, raiz, r, avisos) {
   const p = preferencias();
   const vel = VEL.includes(p.vel) ? p.vel : 5;
   cont.innerHTML = `
-    ${avisos.length ? `<div class="aviso">${avisos.map(esc).join('<br>')}</div>` : '<p class="nota bien">Sin alertas: no pasa el peso ni la altura y nada queda aplastado.</p>'}
+    ${avisos.length ? `<div class="aviso">${avisos.map(esc).join('<br>')}</div>` : ''}
     <div class="visor ap-visor" id="apVisor"></div>
     <div class="ap-controles" role="group" aria-label="Controles del armado">
       <button class="boton sec mini" id="apAtras" aria-label="Quitar la última caja">⏮</button>
@@ -332,7 +457,7 @@ async function mostrarGrupo(ctx, raiz, r, avisos) {
     <div class="leyenda" id="apLeyenda"></div>`;
   const colorDe = ctx.colorDe;
   const visor = await crearVisorArmado($('#apVisor', cont), {
-    palet: estado.palet, resultado: r, colorDe, modoColor: p.color === 'clase' ? 'clase' : 'articulo',
+    palet: estado.palet, resultado: r, colorDe, modoColor: p.color === 'clase' ? 'clase' : 'articulo', cgMax: estado.reglas?.desviacionCGMax ?? 0.1,
     alSeleccionar: (c, e, i) => mostrarCaja(c, i, 'Tocaste'),
   });
   if (!sesion) sesion = {};
@@ -344,9 +469,9 @@ async function mostrarGrupo(ctx, raiz, r, avisos) {
   const pintarMetricas = () => {
     $('#apMetricas', cont).innerHTML = r.estibas.map((e, i) => {
       const m = metricas(e, k, estado.palet);
-      return `<div class="cifra"><span>Estiba ${i + 1} · ${m.n} de ${e.cajas.length} cajas</span>
+      return `<div class="cifra"><span>E${i + 1}${e.zona ? ` · ${esc(e.zona)}` : ''} · ${m.n} de ${e.cajas.length} cajas</span>
         <b>${fmt(m.alto)} mm</b><span>${fmt(m.peso, 1)} kg · ${fmt(m.uso * 100)} % del volumen</span>
-        <span>Centro de gravedad: ${m.desv > estado.reglas.desviacionCGMax ? `<b class="peor">corrido ${fmt(m.desv * 100)} %</b>` : `bien (${fmt(m.desv * 100)} %)`}</span>
+        <span>Centro de gravedad: ${m.n < e.cajas.length ? `en armado (se revisa al completar · final ${fmt((e.desviacionCG ?? 0) * 100, 1)} %)` : m.desv > estado.reglas.desviacionCGMax ? `<b class="peor">corrido ${fmt(m.desv * 100, 1)} %</b>` : `<b class="mejor">bien (${fmt(m.desv * 100, 1)} %)</b>`}</span>
         <span>BASE ${m.clases.BASE} · MEDIO ${m.clases.MEDIO} · TOPE ${m.clases.TOPE}${m.clases.SIN ? ` · sin clase ${m.clases.SIN}` : ''}</span></div>`;
     }).join('');
   };
@@ -356,7 +481,7 @@ async function mostrarGrupo(ctx, raiz, r, avisos) {
     if (!c) { caja.innerHTML = '<p class="nota">Toca una caja en 3D para ver sus datos.</p>'; return; }
     const alerta = c.sobrecargada ? '<b class="peor">Tiene encima más peso del que aguanta.</b>' : '';
     caja.innerHTML = `<p><b>${esc(titulo)}:</b> ${esc(c.nombre || c.codigo)} <small>Cód. ${esc(c.codigo)}</small></p>
-      <p class="nota">Estiba ${i + 1} · ${fmt(c.peso, 1)} kg · ${fmt(c.dx)}×${fmt(c.dy)}×${fmt(c.dz)} mm · nivel <b style="color:${COLOR_CLASE[c.clase || 'SIN']}">${esc(c.clase || 'sin clase')}</b> (queda ${esc(c.nivelAltura || '')})${c.ubicacion ? ` · ubicación ${esc(c.ubicacion)}` : ''}${c.delicado ? ' · delicado' : ''}${c.liquido ? ' · líquido' : ''} ${alerta}</p>`;
+      <p class="nota">E${i + 1} · ${fmt(c.peso, 1)} kg · ${fmt(c.dx)}×${fmt(c.dy)}×${fmt(c.dz)} mm · posición x ${fmt(c.x)}, y ${fmt(c.y)}, z ${fmt(c.z)} mm${c.carga != null ? ` · lleva encima ${fmt(c.carga, 1)} kg` : ''} · nivel <b style="color:${COLOR_CLASE[c.clase || 'SIN']}">${esc(c.clase || 'sin clase')}</b> (queda ${esc(c.nivelAltura || '')})${c.ubicacion ? ` · ubicación ${esc(c.ubicacion)}` : ''}${c.delicado ? ' · delicado' : ''}${c.liquido ? ' · líquido' : ''} ${alerta}</p>`;
   };
   const leyenda = () => {
     const modo = $('#apColor', cont).value;
@@ -365,19 +490,30 @@ async function mostrarGrupo(ctx, raiz, r, avisos) {
     r.estibas.forEach((e) => e.cajas.forEach((c) => { if (!vistos.has(c.codigo)) vistos.set(c.codigo, c.nombre); }));
     $('#apLeyenda', cont).innerHTML = [...vistos].slice(0, 40).map(([cod, nom]) => `<span><i style="background:${colorDe(cod)}"></i>${esc(nom || cod)}</span>`).join('') + '<span><i style="background:#d62828"></i>Con sobrepeso</span>';
   };
-  const ir = (nuevo, animar) => {
-    k = Math.max(0, Math.min(total, nuevo));
-    visor?.hasta(k, animar);
+  // Mientras arma rápido, el panel de cifras se repinta como mucho 4 veces por segundo (la vista 3D sí va caja por caja).
+  let ultimoPanel = 0, panelPendiente = null;
+  const pintarPanel = () => {
+    ultimoPanel = performance.now(); panelPendiente = null;
     $('#apK', cont).textContent = k;
     $('#apRango', cont).value = k;
     pintarMetricas();
     if (k > 0) { const x = porOrden[k - 1]; mostrarCaja(x.c, x.i); } else mostrarCaja(null);
   };
+  const ir = (nuevo, animar, rapido = false) => {
+    k = Math.max(0, Math.min(total, nuevo));
+    visor?.hasta(k, animar);
+    if (rapido && k < total && performance.now() - ultimoPanel < 250) {
+      if (!panelPendiente) panelPendiente = setTimeout(pintarPanel, 260);
+      return;
+    }
+    clearTimeout(panelPendiente);
+    pintarPanel();
+  };
   const parar = () => { tocando = false; clearTimeout(sesion?.temporizador); $('#apPlay', cont).textContent = '▶'; };
   const paso = () => {
     if (!tocando || !sesion) return;
     if (k >= total) { parar(); return; }
-    ir(k + 1, true);
+    ir(k + 1, true, true);
     const v = Number($('#apVel', cont).value) || 5;
     sesion.temporizador = setTimeout(paso, 1000 / v);
   };
@@ -467,7 +603,7 @@ function mostrarRuta(ctx, raiz, lineas, { estibas, motor, separar }) {
         const { grupos } = cajasDePedido(lineas, inf, { separar, grupoDe: grupoDeZona });
         const lista = [];
         for (const [zona, cajas] of grupos) {
-          lista.push({ zona, r: await armarEnSegundoPlano({ cajas, palet: estado.palet, reglas: estado.reglas, motor, opciones: { estibas, orden: 'ruta', topeMs: 20000 } }) });
+          lista.push({ zona, r: await armarEnSegundoPlano({ cajas, palet: estado.palet, reglas: estado.reglas, motor, validar: 'centrar', opciones: { estibas, orden: 'ruta', topeMs: 20000 } }) });
         }
         return lista;
       };
@@ -495,7 +631,7 @@ function mostrarRuta(ctx, raiz, lineas, { estibas, motor, separar }) {
         if (ctx.descargar) ctx.descargar(`reubicacion-pedido-${new Date().toISOString().slice(0, 10)}.csv`, '﻿' + csv);
       });
       $('#apVerDespues', out)?.addEventListener('click', () => {
-        mostrarResultados(ctx, raiz, despues.map((d) => ({ zona: `${d.zona} · después de reubicar`, ...d.r })), ['Así queda después de reubicar: armado en orden de la ruta con la reubicación propuesta.']);
+        mostrarResultados(ctx, raiz, despues.map((d) => ({ zona: `${d.zona} · después de reubicar`, ...d.r })), ['Así queda después de reubicar: armado en orden de la ruta con la reubicación propuesta.'], { estibasPedidas: estibas });
         $('#apResultado', raiz)?.scrollIntoView({ block: 'start' });
       });
     } catch (err) {

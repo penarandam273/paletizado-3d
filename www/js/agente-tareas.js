@@ -277,6 +277,22 @@ function tareaPedido(ctx, datos, mem) {
         if (maxAlt && x.alturaMax > maxAlt) alerta.push(`pasa la altura máxima (${Math.round(x.alturaMax)} de ${maxAlt} mm)`);
         return { lineas: [alerta.length ? `Revisar: ${alerta.join('; ')}.` : 'Armado limpio: sin delicados aplastados, sin inversiones ni sobrecarga.'] };
       } },
+      { titulo: 'Revisión antes de ejecutar en el CEDI', correr: () => {
+        if (typeof ctx.validarPedido !== 'function') return { lineas: ['Esta versión de la app no tiene la revisión previa: revisa el armado en «Armar a pedido en 3D».'] };
+        const v = ctx.validarPedido(datos.pedido, datos.estibas);
+        if (!v) return { lineas: [`No encontré el pedido ${datos.pedido} para revisarlo.`] };
+        const lineas = [];
+        const cifras = `${v.correctas} de ${v.revisiones} revisiones correctas (${v.armadas} de ${v.totalCajas} cajas en ${v.estibas} estiba${v.estibas === 1 ? '' : 's'})`;
+        if (v.listo) lineas.push(`✅ LISTO PARA EJECUTAR: ${cifras}.`);
+        else {
+          lineas.push(`⛔ NO EJECUTAR TODAVÍA: ${cifras}.`);
+          for (const p of v.problemas.slice(0, 5)) lineas.push(`• ${p}`);
+          if (v.problemas.length > 5) lineas.push(`… y ${v.problemas.length - 5} más.`);
+        }
+        if (v.correcciones.length) lineas.push(`Se corrigió antes: ${v.correcciones.slice(0, 3).join('; ')}${v.correcciones.length > 3 ? '…' : ''}.`);
+        if (v.avisos.length) lineas.push(`Para revisar: ${v.avisos.slice(0, 2).join('; ')}${v.avisos.length > 2 ? '…' : ''}.`);
+        return { lineas };
+      } },
       { titulo: `Comparar con ${otra} estiba${otra === 2 ? 's' : ''}${ctx.propuesta ? ' y con la ubicación actual' : ''}`, correr: () => {
         const lineas = [];
         const o = ctx.simularPedido(datos.pedido, otra);
@@ -288,7 +304,7 @@ function tareaPedido(ctx, datos, mem) {
       { titulo: 'Ver en 3D', correr: () => ({ lineas: ['Ábrelo en «Pedidos» para verlo en 3D capa por capa o en video.'], acciones: [{ texto: `Ver el pedido ${datos.pedido} en 3D`, pedido: datos.pedido }] }) },
     ],
     leccion: (res) => ({ tema: 'Pedidos', titulo: `Pedido ${datos.pedido} en ${datos.estibas} estiba(s)`,
-      contenido: `Pedido: armar el pedido ${datos.pedido} en ${datos.estibas} estiba(s). Resultado: ${(res[1]?.lineas?.[0] || '')} ${(res[2]?.lineas?.[0] || '')} Comparación: ${(res[3]?.lineas?.[0] || '')}`.slice(0, 900) }),
+      contenido: `Pedido: armar el pedido ${datos.pedido} en ${datos.estibas} estiba(s). Resultado: ${(res[1]?.lineas?.[0] || '')} ${(res[2]?.lineas?.[0] || '')} Revisión previa: ${(res[3]?.lineas?.[0] || '')} Comparación: ${(res[4]?.lineas?.[0] || '')}`.slice(0, 900) }),
   };
 }
 

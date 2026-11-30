@@ -28,7 +28,7 @@ async function cargarThree() {
 const esMovil = () => (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || /Android|iPhone|iPad/i.test(navigator.userAgent || '');
 
 // colorDe(codigo) → color por artículo; modo 'articulo' o 'clase'
-export async function crearVisorArmado(contenedor, { palet, resultado, colorDe, modoColor = 'articulo', alSeleccionar = () => {} }) {
+export async function crearVisorArmado(contenedor, { palet, resultado, colorDe, modoColor = 'articulo', alSeleccionar = () => {}, cgMax = 0.1 }) {
   if (!(await cargarThree())) {
     contenedor.innerHTML = '<p class="nota">La vista 3D no está disponible en este equipo.</p>';
     return null;
@@ -59,11 +59,15 @@ export async function crearVisorArmado(contenedor, { palet, resultado, colorDe, 
   const madera = usar(new THREE.MeshLambertMaterial({ color: COLOR_BASE }));
   const hb = palet.altoBase * S;
 
-  // Estibas una al lado de la otra
+  // Estibas en cuadrícula (2 por fila cuando son más de 2) para que todas quepan en la pantalla
+  const nEst = resultado.estibas.length;
+  const columnas = nEst <= 2 ? Math.max(1, nEst) : nEst <= 4 ? 2 : 3;
+  const filas = Math.ceil(nEst / columnas);
   const estibas = resultado.estibas.map((e, i) => {
-    const ox = i * (palet.largo + SEPARACION) * S;
+    const ox = (i % columnas) * (palet.largo + SEPARACION) * S;
+    const oz = Math.floor(i / columnas) * (palet.ancho + SEPARACION * 2.4) * S;
     const grupo = new THREE.Group();
-    grupo.position.x = ox;
+    grupo.position.set(ox, 0, oz);
     escena.add(grupo);
     const tabla = new THREE.Mesh(usar(new THREE.BoxGeometry(palet.largo * S, hb * 0.25, palet.ancho * S)), madera);
     tabla.position.set((palet.largo / 2) * S, hb * 0.875, (palet.ancho / 2) * S);
@@ -90,7 +94,26 @@ export async function crearVisorArmado(contenedor, { palet, resultado, colorDe, 
     malla.count = 0; borde.count = 0;
     malla.userData.estiba = i; borde.userData.estiba = i;
     grupo.add(borde); grupo.add(malla);
-    return { indice: i, datos: e, cajas, malla, borde, grupo, visibles: 0 };
+    // Centro de gravedad: bola y línea que se ven a través de las cajas (verde = bien, rojo = corrido)
+    let marcaCG = null;
+    if (e.cg) {
+      const bien = !(e.desviacionCG > cgMax + 1e-9);
+      const matCG = usar(new THREE.MeshBasicMaterial({ color: bien ? '#1f9d55' : '#d62828', depthTest: false, transparent: true, opacity: 0.95 }));
+      marcaCG = new THREE.Group();
+      const bola = new THREE.Mesh(usar(new THREE.SphereGeometry(0.035, 16, 12)), matCG);
+      bola.position.set(e.cg.x * S, e.cg.z * S, e.cg.y * S);
+      const alturaCG = Math.max(0.01, e.cg.z * S);
+      const linea = new THREE.Mesh(usar(new THREE.CylinderGeometry(0.006, 0.006, alturaCG, 6)), matCG);
+      linea.position.set(e.cg.x * S, alturaCG / 2, e.cg.y * S);
+      bola.renderOrder = 10; linea.renderOrder = 10;
+      marcaCG.add(bola); marcaCG.add(linea);
+      marcaCG.visible = false;
+      grupo.add(marcaCG);
+    }
+    // Número de la estiba (y su zona) encima
+    const etiqueta = crearEtiqueta(`E${i + 1}${e.zona ? ' · ' + e.zona : ''}`, usar);
+    if (etiqueta) { etiqueta.position.set((palet.largo / 2) * S, (palet.alturaMaxTotal || 1800) * S + 0.12, (palet.ancho / 2) * S); grupo.add(etiqueta); }
+    return { indice: i, datos: e, cajas, malla, borde, grupo, visibles: 0, marcaCG };
   });
 
   // Matriz de una caja (escala = medidas, posición = centro). caida en metros por encima de su sitio.
@@ -111,11 +134,12 @@ export async function crearVisorArmado(contenedor, { palet, resultado, colorDe, 
   }
 
   // Cámara que encuadra todas las estibas a su altura máxima
-  const largoTotal = (estibas.length * palet.largo + (estibas.length - 1) * SEPARACION) * S;
+  const largoTotal = (columnas * palet.largo + (columnas - 1) * SEPARACION) * S;
+  const fondoTotal = (filas * palet.ancho + (filas - 1) * SEPARACION * 2.4) * S;
   const altoMax = Math.max(0.6, (palet.alturaMaxTotal || 1800) * S);
-  const centro = new THREE.Vector3(largoTotal / 2, altoMax * 0.42, (palet.ancho / 2) * S);
-  const camara = new THREE.PerspectiveCamera(40, ancho / alto, 0.05, 80);
-  const radio = Math.max(2.2, Math.hypot(largoTotal, altoMax) * 1.25);
+  const centro = new THREE.Vector3(largoTotal / 2, altoMax * 0.42, fondoTotal / 2);
+  const camara = new THREE.PerspectiveCamera(40, ancho / alto, 0.05, 120);
+  const radio = Math.max(2.2, Math.hypot(largoTotal, altoMax, fondoTotal) * 1.2);
   camara.position.set(centro.x + radio * 0.55, centro.y + radio * 0.45, centro.z + radio * 0.85);
   const controles = Orbit ? new Orbit(camara, renderer.domElement) : null;
   if (controles) {
@@ -161,6 +185,7 @@ export async function crearVisorArmado(contenedor, { palet, resultado, colorDe, 
       }
       est.visibles = v;
       est.malla.count = v; est.borde.count = v;
+      if (est.marcaCG) est.marcaCG.visible = v > 0 && v >= est.cajas.length;
     }
     if (cayendo && (!ultima || cayendo.est !== ultima.est || cayendo.k !== ultima.k)) { ponerMatriz(cayendo.est, cayendo.k); cayendo.est.malla.instanceMatrix.needsUpdate = true; cayendo = null; }
     if (ultima) cayendo = { ...ultima, inicio: performance.now() };
@@ -248,6 +273,29 @@ export async function crearVisorArmado(contenedor, { palet, resultado, colorDe, 
     total: resultado.estibas.reduce((s, e) => s + e.cajas.length, 0),
     medidor, renderer,
   };
+}
+
+// Letrero con texto (sprite) que siempre mira a la cámara.
+function crearEtiqueta(texto, usar) {
+  if (typeof document === 'undefined') return null;
+  const lienzo = document.createElement('canvas');
+  const ctx = lienzo.getContext('2d');
+  if (!ctx) return null;
+  const fuente = 'bold 44px system-ui, sans-serif';
+  ctx.font = fuente;
+  const w = Math.min(1024, Math.ceil(ctx.measureText(texto).width) + 40);
+  lienzo.width = w; lienzo.height = 72;
+  ctx.font = fuente;
+  ctx.fillStyle = 'rgba(27,36,48,0.85)';
+  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(0, 0, w, 72, 18) : ctx.rect(0, 0, w, 72); ctx.fill();
+  ctx.fillStyle = '#ffffff'; ctx.textBaseline = 'middle'; ctx.fillText(texto, 20, 38);
+  const tex = usar(new THREE.CanvasTexture(lienzo));
+  const mat = usar(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  const sprite = new THREE.Sprite(mat);
+  const alto = 0.13;
+  sprite.scale.set(alto * (w / 72), alto, 1);
+  sprite.renderOrder = 11;
+  return sprite;
 }
 
 function colorCaja(c, modo, colorDe) {

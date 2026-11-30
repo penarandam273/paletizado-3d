@@ -172,10 +172,10 @@ export const BIBLIOTECA_THEMENDO = [
     'Un modelo tiene variables (qué se decide), una función objetivo (minimizar costo o maximizar beneficio) y restricciones (capacidad, peso, demanda). En Excel: Datos → Solver, objetivo con SUMAPRODUCTO, método Simplex LP y "entero" si son palets o personas.',
     'Modelos típicos: transporte (CEDI → tiendas), asignación (artículo → ubicación, método húngaro), mochila y bin packing (llenar camión o palet; First Fit Decreasing), turnos de personal y rutas (vecino más cercano + 2-opt).'] },
   // ───────────── Inventario ─────────────
-  { tema: 'Inventario', titulo: 'Conteo cíclico paso a paso', claves: ['conteo ciclico', 'conteo', 'contar', 'inventario fisico', 'conteo a ciegas', 'reconteo', 'ajuste', 'diferencia de inventario', 'fefo', 'fifo'], texto: [
+  { tema: 'Inventario', titulo: 'Conteo cíclico paso a paso', claves: ['conteo ciclico', 'conteo', 'contar', 'inventario fisico', 'conteo a ciegas', 'reconteo', 'ajuste', 'fefo', 'fifo'], texto: [
     'Planear qué y cuándo (A cada mes o más, B cada trimestre, C cada semestre) → contar a ciegas escaneando ubicación y producto → comparar → reconteo por otra persona si supera la tolerancia → investigar la causa → ajustar con aprobación → registrar la causa raíz.',
     'Salida: FIFO como regla general; FEFO (primero en vencer) obligatorio en alimentos y lácteos. Reporta el ERI neto y el absoluto: el neto esconde problemas.'] },
-  { tema: 'Inventario', titulo: 'Senior en inventario: control y diferencias', claves: ['senior inventario', 'jefe de inventario', 'investigar diferencia', 'merma', 'segregacion de funciones', 'obsoletos', 'vencidos', 'cierre de mes', 'auditoria de procesos'], texto: [
+  { tema: 'Inventario', titulo: 'Senior en inventario: control y diferencias', claves: ['senior inventario', 'jefe de inventario', 'investigar diferencia', 'investigo una diferencia', 'diferencia de inventario', 'eri', 'exactitud de inventario', 'merma', 'segregacion de funciones', 'obsoletos', 'vencidos', 'cierre de mes', 'auditoria de procesos'], texto: [
     'Investigar una diferencia: kardex desde el último conteo bueno → recibos, despachos, traslados y devoluciones → buscar en ubicaciones vecinas o en presentaciones parecidas (cruce de códigos) → revisar el factor caja/unidad del maestro. Solo después ajustar, con aprobación.',
     'Segregación: quien cuenta no aprueba su ajuste. Merma conocida (averías, vencidos) y desconocida (sin explicación); atacar por Pareto de valor.'] },
   { tema: 'Estrategia', titulo: 'Visión de máster: costo de servir y automatización', claves: ['master', 'maestria', 'estrategia', 'costo de servir', 'cost to serve', 'automatizacion', 'roi', 'lean six sigma', 'dmaic', '3pl'], texto: [
@@ -184,6 +184,29 @@ export const BIBLIOTECA_THEMENDO = [
   { tema: 'Programación', titulo: 'Programar herramientas de logística', claves: ['programacion', 'programar', 'codigo', 'javascript', 'python', 'apps script', 'algoritmo', 'git', 'depurar'], texto: [
     'Excel + VBA o Power Query para la oficina; Apps Script para Google (Sheets, Drive); JavaScript para apps web y APK (esta app usa Three.js y Capacitor); Python con pandas para análisis y OR-Tools o PuLP para optimizar.',
     'Algoritmos útiles: ordenar, agrupar, voraz, búsqueda local por intercambios, First Fit Decreasing. Nunca pongas claves en el código. Para depurar: leer el error, reproducir con el caso más pequeño, imprimir valores, cambiar una cosa a la vez y dejar una prueba.'] },
+
+  // ───────────── Auditoría de CEDI (enfoque Jerónimo Martins / Tiendas Ara) ─────────────
+  { tema: 'Auditoría', titulo: 'Lista de chequeo de auditoría del CEDI', claves: ['lista de chequeo', 'checklist', 'auditoria del cedi', 'que reviso en una auditoria', 'jeronimo martins', 'ara'], texto: [
+    'Recibo: conferencia a ciegas, novedades registradas en el momento, lote y vencimiento (FEFO), palet ubicado el mismo turno.',
+    'Ubicaciones: producto físico = sistema (WPMS) en una muestra, bloqueos con motivo, placa de carga y estantería sin daño, químicos lejos de alimentos.',
+    'Picking y estibas: escaneo de cada línea; pesado abajo, delicados sin peso encima, líquidos de pie, altura y peso en el máximo, centro de gravedad centrado, máximo 2 estibas por pedido.',
+    'Despacho y garita: cargado = facturado, sellos y verificación del retiro en el WPMS. Inventario: calendario cíclico, reconteo antes de ajustar, aprobación de ajustes.',
+    'Los procedimientos internos de la compañía mandan: compártelos y el agente los aprende.'] },
+  { tema: 'Auditoría', titulo: 'Cómo redactar y clasificar un hallazgo', claves: ['hallazgo', 'redactar hallazgo', 'no conformidad', 'clasificar hallazgo', 'critico mayor menor', 'accion correctiva', 'plan de accion de auditoria'], texto: [
+    'Clasifica: crítico (riesgo para personas, inocuidad o pérdida grande), mayor (incumple el procedimiento y afecta inventario o servicio), menor (falla puntual) u oportunidad de mejora.',
+    'Escribe: dónde y cuánto (ej. pasillo 07, 12 de 40 ubicaciones = 30 %), evidencia (fotos, hora, lista), criterio que se incumple, causa probable (sin culpables), acción, responsable y fecha. Se cierra solo con evidencia de que se corrigió.'] },
+  { tema: 'Auditoría', titulo: 'Ciclo de auditoría y seguimiento', claves: ['ciclo de auditoria', 'planear auditoria', 'informe de auditoria', 'seguimiento de hallazgos', 'cerrar hallazgo'], texto: [
+    'Planear (alcance, criterio, muestra y fechas) → ejecutar en piso con evidencia → clasificar hallazgos → informe con resumen ejecutivo → seguimiento en la fecha acordada.',
+    'Indicadores del auditor: ERI, exactitud de picking, OTIF, dock-to-stock, % de estibas sin rearme, ajustes en $, hallazgos abiertos y vencidos, % de acciones cerradas a tiempo.'] },
+  // ───────────── Logística empresarial ─────────────
+  { tema: 'Logística empresarial', titulo: 'Costo logístico total y costo de mantener inventario', claves: ['costo logistico', 'costo de mantener inventario', 'costo total', 'capital de trabajo', 'ciclo de caja', 'logistica empresarial'], texto: [
+    'Costo logístico = compras + mantener inventario + almacenamiento + transporte + mermas + administración. Mantener inventario cuesta cerca de 15 a 30 % al año de su valor (capital, espacio, seguros, obsolescencia).',
+    'Capital de trabajo = inventario + cuentas por cobrar − cuentas por pagar; ciclo de caja = días de inventario + días de cobro − días de pago. Bajar inventario libera caja.'] },
+  { tema: 'Logística empresarial', titulo: 'Evaluar a un proveedor', claves: ['evaluar proveedor', 'evaluacion de proveedores', 'proveedor', 'ans', 'acuerdo de nivel de servicio', 'cumplimiento del proveedor'], texto: [
+    'Mide: cumplimiento a tiempo y completo, calidad (averías, vencimientos), documentos correctos y precio. Acuerda niveles de servicio (ANS) y citas de recibo.',
+    'Pide estibas bien armadas, rotuladas con código de barras GS1 y dentro de la altura máxima del CEDI.'] },
+  { tema: 'Logística empresarial', titulo: 'Informe mensual a gerencia', claves: ['informe mensual', 'informe a gerencia', 'reporte gerencial', 'informe ejecutivo'], texto: [
+    '1) Cinco indicadores contra la meta (OTIF, costo por caja, ERI, días de inventario, accidentalidad). 2) Tres causas principales de desviación (Pareto). 3) Acciones en curso con responsable y fecha. 4) Decisiones que se le piden a la gerencia.'] },
 
   // ───────────── El agente ─────────────
   { tema: 'Agente', titulo: 'Tareas grandes que el agente resuelve paso a paso', claves: ['tarea compleja', 'tareas grandes', 'que puedes hacer', 'paso a paso', 'plan'], texto: [

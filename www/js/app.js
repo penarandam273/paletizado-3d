@@ -4,7 +4,10 @@ import { articuloDesdeFila } from './motor/articulo.js';
 import { calcularIndices } from './motor/indice.js';
 import { paletMono } from './motor/mono.js';
 import { proponerReubicacion } from './motor/reubicacion.js';
-import { simularPedido } from './motor/simulacion.js';
+import { simularPedido, grupoDeZona } from './motor/simulacion.js';
+import { cajasDePedido } from './motor/armado.js';
+import { calcularArmado } from './motor/armado-comun.js';
+import { topePorGrupo } from './motor/validacion.js';
 import { leerListaPedido, lineasDesdeFilas, unirLineas, totalesPedido, armarPedido, listaDeCarga, pedidoParaThemendo, buscarArticulo } from './motor/pedido.js';
 import { leerArchivo, aCSV, leerCSV } from './datos/importar.js';
 import { guardar, leer, borrarTodo } from './datos/almacen.js';
@@ -16,6 +19,8 @@ import { hojasExcel, libroExcel, textoDiagnostico, guardarArchivo, nombreArchivo
 import { generarLayout, mezclar, estadoDe, agregarPosiciones, posicionesDisponibles, borrarPosicion, esAgregada, cuenta, POSICIONES_BASE, catalogo, revisarDatos, COLUMNAS, ZONAS, aMilimetros, desdeMilimetros } from './datos/layout.js';
 import { noSupo, diagnostico, responder } from './agente.js';
 import { conversar, htmlMensaje } from './agente-conversa.js';
+import { ESPECIALISTAS, especialista } from './agente-especialistas.js';
+import { montarMiniAgente } from './mini-agente.js';
 import { nuevaMemoria } from './agente-tareas.js';
 import { voz } from './agente-voz.js';
 import { diagnosticar, filasVerificacion } from './agente-diagnostico.js';
@@ -52,6 +57,7 @@ const estado = {
   pregPendientes: leer('pregPendientes', []), // preguntas que el agente no supo, para enviar
   agenteMem: leer('agenteMem', null) || nuevaMemoria(), // memoria de la conversación (pasillo, pedido, pregunta pendiente)
   chat: leer('chatAgente', []),               // conversación con el agente (se guarda en el celular)
+  especialista: leer('especialista', 'general'), // especialista elegido para el agente
   verificaciones: leer('verificaciones', {}), // posiciones verificadas en piso { CODIGO: { estado, por, fecha, sync } }
   configVersion: leer('configVersion', 0),    // versión de los ajustes compartidos aplicada
   sincronizando: false,
@@ -109,9 +115,45 @@ function revivir() {
 function contexto() {
   return { filas: estado.filas, posiciones: estado.posiciones, propuesta: estado.propuesta, pedidos: estado.pedidos, palet: estado.palet, paletConfirmado: estado.paletConfirmado, conocimiento: estado.conocimiento,
     simularPedido: (pedido, estibas) => simular(pedido, estibas),
+    validarPedido: (pedido, estibas) => validarPedido(pedido, estibas),
     verificaciones: estado.verificaciones, agregarPedido: (lineas) => agregarPedidoPrueba(lineas),
     // De «Armar a pedido en 3D» (motor/recorrido.js): pedido de prueba realista y recorrido de picking de un pedido.
     crearPedidoPrueba: (op) => crearPedidoPrueba(op), recorridoPedido: (id) => recorridoPedidoApp(id) };
+}
+
+// Revisión antes de ejecutar en el CEDI (para el agente): arma el pedido como lo recoge el operador
+// (orden de la ruta, motor actual), lo revisa desde cero y lo corrige si hace falta (motor/validacion.js).
+function validarPedido(id, estibas = 1) {
+  const filas = estado.pedidos.filter((l) => String(l.PEDIDO ?? '').trim() === String(id).trim());
+  if (!filas.length) return null;
+  const { lineas, sinArticulo } = lineasDeFilas(filas, articulosMedidos());
+  const salida = { listo: false, grupos: [], totalCajas: 0, armadas: 0, estibas: 0, correctas: 0, revisiones: 0, correcciones: [], problemas: [], avisos: [] };
+  if (sinArticulo.length) salida.avisos.push(`Sin medidas (no se arman): ${sinArticulo.slice(0, 5).join(', ')}${sinArticulo.length > 5 ? '…' : ''}`);
+  if (!lineas.length) { salida.problemas.push('El pedido no tiene artículos medidos para armar.'); return salida; }
+  const { grupos, faltantes } = cajasDePedido(lineas, infoArticulos(), { separar: true, grupoDe: grupoDeZona });
+  if (faltantes.length) salida.avisos.push(`Sin medidas o peso: ${faltantes.slice(0, 5).join(', ')}`);
+  // Regla del CEDI: el pedido se arma en máximo 2 estibas (con alimentos y no alimentos aparte, 1 cada uno)
+  const tope = topePorGrupo(grupos.size, Math.max(estibas === 2 ? 2 : 1, Math.min(2, grupos.size)));
+  if (!tope.alcanza) salida.problemas.push(`El pedido mezcla ${grupos.size} zonas que no pueden ir juntas: necesita al menos ${grupos.size} estibas (el máximo es 2).`);
+  salida.pendientes = 0;
+  for (const [zona, cajas] of grupos) {
+    const r = calcularArmado({ cajas, palet: estado.palet, reglas: estado.reglas, motor: 'actual', opciones: { estibas: tope.porGrupo, maxEstibas: tope.porGrupo, orden: 'ruta' } });
+    salida.pendientes += r.cajasPendientes || 0;
+    const v = r.validacion || { revisiones: [], listo: true, correcciones: [] };
+    const armadas = r.estibas.reduce((t, e) => t + e.cajas.length, 0);
+    salida.grupos.push({ zona, cajas: cajas.length, estibas: r.estibas.length, armadas, validacion: v });
+    salida.totalCajas += cajas.length; salida.armadas += armadas; salida.estibas += r.estibas.length;
+    salida.correctas += v.correctas || 0; salida.revisiones += v.total || 0;
+    const pre = grupos.size > 1 ? `${zona}: ` : '';
+    for (const c of v.correcciones || []) salida.correcciones.push(pre + c);
+    for (const x of v.revisiones || []) {
+      if (x.ok) continue;
+      const texto = `${pre}${x.texto}${x.detalle?.length ? ` (${x.detalle.slice(0, 2).join('; ')})` : ''}`;
+      (x.critico ? salida.problemas : salida.avisos).push(texto);
+    }
+  }
+  salida.listo = !salida.problemas.length;
+  return salida;
 }
 
 // Pedido de prueba creado por el agente: se agrega a «Pedidos» (reemplaza uno con el mismo número).
@@ -173,7 +215,7 @@ async function cargarVerificaciones() {
 }
 
 // ---------- Información compartida (una sola para todos) ----------
-const VERSION_APP = '0.9.1';
+const VERSION_APP = '0.9.2';
 function miNombre() { return estado.tarea?.asignado_a || (estado.esPropietario ? 'Administración' : estado.conSesion ? (adminGuardado()?.nombre || 'Administrador') : 'Este celular'); }
 function datosDe(f) { return Object.fromEntries(Object.entries(f).filter(([k]) => !k.startsWith('_'))); }
 function pendientes() { return estado.filas.filter((f) => f._pendiente); }
@@ -534,6 +576,9 @@ const pantallas = {
     </section>
     <section class="tarjeta">
       <h2>Pregúntale al agente</h2>
+      <div class="especialistas" role="radiogroup" aria-label="Especialista">${ESPECIALISTAS.map((e) => `<button type="button" class="boton ${e.id === especialista(estado.especialista).id ? '' : 'sec'} mini" data-esp="${esc(e.id)}" role="radio" aria-checked="${e.id === especialista(estado.especialista).id}" title="${esc(e.desc)}">${esc(e.icono)} ${esc(e.corto)}</button>`).join('')}</div>
+      <p class="nota"><b>${esc(especialista(estado.especialista).icono)} ${esc(especialista(estado.especialista).nombre)}:</b> ${esc(especialista(estado.especialista).desc)}</p>
+      <div class="rapidas">${especialista(estado.especialista).id !== 'general' ? especialista(estado.especialista).sugerencias.map((q) => `<button class="boton" data-q="${esc(q)}">${esc(q)}</button>`).join('') : ''}</div>
       <div class="voz-agente" id="vozAgente" hidden><button class="boton" type="button" id="vozHablar" title="Dictar la pregunta">🎤 Hablar</button><label class="chk"><input type="checkbox" id="vozLeer" ${voz.leerRespuestas ? 'checked' : ''}> 🔊 Leer respuestas</label><label class="chk"><input type="checkbox" id="vozManos" ${voz.manosLibres ? 'checked' : ''}> Manos libres</label><button class="boton sec" type="button" id="vozCallar" title="Callar">🔇</button></div>
       <div class="rapidas">${['¿Qué hago hoy?', 'Diagnostica cada artículo y posición', '¿Qué posiciones faltan por medir?', 'Crea un pedido de prueba de 80 cajas en 2 estibas', 'Muéstrame el recorrido', 'Propón la reubicación de un pasillo', 'Arma un pedido', '¿Cómo voy?', '¿Qué mejoras hay?', '¿Qué aprendiste hoy?', '¿Qué significa BASE, MEDIO y TOPE?']
         .map((q) => `<button class="boton sec" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
@@ -1015,11 +1060,72 @@ function panelEnsenar() {
       <label>Lo que debe responder<textarea name="contenido" rows="3" required minlength="10" maxlength="2000"></textarea></label><button class="boton">Guardar lección</button></form>
     <h3>Biblioteca en Google Drive</h3>
     <p class="nota">Los documentos largos del agente (motor de arrume, reubicación, inventarios, distribución, Excel, recibo…) se guardan en la carpeta «Paletizado 3D - biblioteca (no borrar)» del Drive de la nube. El agente los consulta cuando hay señal; sin señal usa su biblioteca de este celular.</p>
-    <p class="nota" id="bibEstado">${estado.bibEstado ? `En Drive: ${estado.bibEstado.documentos} documentos (${estado.bibEstado.trozos} trozos)${estado.bibEstado.ia && (estado.bibEstado.ia.gemini || estado.bibEstado.ia.groq) ? ' · IA de la nube activa' : ' · IA de la nube sin configurar (opcional)'}.` : 'Toca «Revisar» para ver el estado.'}</p>
+    <p class="${claseBibEstado()}" id="bibEstado">${htmlBibEstado()}</p>
     <div class="rapidas"><button class="boton" type="button" id="bibSubir">Subir biblioteca a Drive</button><button class="boton sec" type="button" id="bibRevisar">Revisar</button></div>
     <details class="mas"><summary>Lo que ya aprendió (${lecciones.length})</summary>
       ${lecciones.map((k) => `<div class="sug"><small>${esc(k.fecha)} · ${{ ensenado: 'Enseñado', copilot: 'Aprendido en Copilot', proceso: 'Lección de una tarea' }[k.origen] || 'Aprendizaje diario'} · ${esc(k.tema)}</small><p><b>${esc(k.titulo)}</b></p><p>${esc(k.contenido.slice(0, 300))}${k.contenido.length > 300 ? '…' : ''}</p>${k.id ? `<button class="boton peligro" data-olvidar="${k.id}">Olvidar</button>` : ''}</div>`).join('') || '<p class="nota">Nada todavía.</p>'}
     </details></section>`;
+}
+
+// ---------- Biblioteca en Drive: ¿está al día? ----------
+const textoIA = (ia) => (ia && (ia.gemini || ia.groq) ? ' · IA de la nube activa' : ' · IA de la nube sin configurar (opcional)');
+function fechaCorta(iso) {
+  const d = iso ? new Date(iso) : null;
+  if (!d || isNaN(d)) return '';
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function claseBibEstado() {
+  const r = estado.bibRevision;
+  return r && !r.error && !r.sinInternet && r.alDia ? 'nota bien' : 'nota';
+}
+function htmlBibEstado() {
+  const r = estado.bibRevision;
+  if (r?.revisando) return 'Revisando la biblioteca en Drive…';
+  if (r?.sinInternet) return 'Sin internet: no se puede revisar Drive ahora.';
+  if (r?.error) return `No se pudo revisar Drive: ${esc(r.error)}`;
+  if (r) {
+    const f = fechaCorta(r.actualizado);
+    if (r.alDia) return `✅ Drive al día: ${r.enDrive} de ${r.total} documentos${f ? ` (actualizado ${f})` : ''}${textoIA(r.ia)}.`;
+    const lista = (t, xs) => (xs.length ? `<br><small>${t}: ${xs.slice(0, 6).map(esc).join(', ')}${xs.length > 6 ? '…' : ''}</small>` : '');
+    return `⚠️ Drive desactualizado: faltan ${r.faltan.length}, cambiaron ${r.cambiados.length} (en Drive ${r.enDrive} de ${r.total})${textoIA(r.ia)}. Toca «Subir biblioteca a Drive».`
+      + lista('Faltan', r.faltan) + lista('Cambiaron', r.cambiados) + lista('Solo en Drive', r.soloEnDrive);
+  }
+  const b = estado.bibEstado;
+  return b ? `En Drive: ${b.documentos} documentos (${b.trozos} trozos)${textoIA(b.ia)}.` : 'Toca «Revisar» para ver el estado.';
+}
+function pintarBibEstado() {
+  const el = $('#bibEstado');
+  if (!el) return;
+  el.className = claseBibEstado();
+  el.innerHTML = htmlBibEstado();
+}
+// Compara la biblioteca de este celular (www/biblioteca) con la de Drive: por nombre y por largo del texto.
+async function revisarBibliotecaDrive() {
+  if (!enLinea()) { estado.bibRevision = { sinInternet: true }; pintarBibEstado(); return estado.bibRevision; }
+  estado.bibRevision = { revisando: true }; pintarBibEstado();
+  try {
+    const indice = await (await fetch('biblioteca/indice.json')).json();
+    const locales = [];
+    for (const d of indice.documentos) locales.push({ nombre: d.nombre, largo: (await (await fetch('biblioteca/' + d.nombre)).text()).length });
+    const [lista, est] = await Promise.all([llamar('biblioteca_listar'), llamar('biblioteca_estado')]);
+    const nube = new Map((lista.documentos || []).map((d) => [d.nombre, d]));
+    const faltan = [], cambiados = [];
+    for (const l of locales) {
+      const n = nube.get(l.nombre);
+      if (!n) faltan.push(l.nombre); else if (Number(n.bytes) !== l.largo) cambiados.push(l.nombre);
+    }
+    const nombresLocales = new Set(locales.map((l) => l.nombre));
+    const soloEnDrive = [...nube.keys()].filter((k) => !nombresLocales.has(k));
+    const fechas = (lista.documentos || []).map((d) => d.actualizado).filter(Boolean).sort();
+    estado.bibEstado = est;
+    estado.bibRevision = { alDia: !faltan.length && !cambiados.length, total: locales.length, enDrive: locales.length - faltan.length,
+      faltan, cambiados, soloEnDrive, actualizado: est?.actualizado || fechas[fechas.length - 1] || null, ia: est?.ia || null };
+  } catch (err) {
+    estado.bibRevision = { error: err?.message || String(err) };
+  }
+  pintarBibEstado();
+  return estado.bibRevision;
 }
 
 // ---------- Sugerencias, aprendizaje y ajustes compartidos ----------
@@ -1281,11 +1387,12 @@ async function preguntar(texto) {
   const pensando = { de: 'agente', texto: ['Pensando…'], pensando: true };
   estado.chat = [...(estado.chat || []), { de: 'yo', texto: [texto] }, pensando].slice(-30);
   if (pestanaActual === 'agente') { pintarChat(); const q = $('#pregunta'); if (q) q.value = ''; }
+  miniAgente?.pintar();
   let nuevos;
   try {
     nuevos = await conversar(texto, contexto(), estado.agenteMem, {
-      enLinea, historial, llamar: (accion, datos) => llamar(accion, datos),
-      alAvanzar: (parcial) => { Object.assign(pensando, parcial, { pensando: true }); pintarChat(); },
+      enLinea, historial, llamar: (accion, datos) => llamar(accion, datos), especialista: estado.especialista,
+      alAvanzar: (parcial) => { Object.assign(pensando, parcial, { pensando: true }); pintarChat(); miniAgente?.pintar(); },
     });
   } catch (e) { nuevos = [{ de: 'agente', texto: [`Tuve un problema: ${e.message || e}. Intenta de nuevo.`] }]; }
   if (nuevos.some((m) => m.noSupo)) { estado.pregPendientes = [...estado.pregPendientes, texto.slice(0, 300)].slice(-30); guardar('pregPendientes', estado.pregPendientes); enviarPendientesAgente(); }
@@ -1293,6 +1400,7 @@ async function preguntar(texto) {
   guardarChat();
   conversando = false;
   pintarChat();
+  miniAgente?.pintar();
   if (voz.leerRespuestas && nuevos.length) {
     const m = nuevos[nuevos.length - 1];
     await voz.hablar([...(m.texto || []), ...(m.pasos || []).flatMap((p) => p.lineas || []).slice(0, 6), ...(m.opciones || []).map((o) => o.texto)]);
@@ -1314,7 +1422,17 @@ function mostrar(tab) {
   $('#contenido').innerHTML = pantallas[tab]();
   conectar(tab);
   conectarBanner();
+  miniAgente?.pintar();
   window.scrollTo(0, 0);
+}
+
+// Ventana pequeña arriba para trabajar con el agente desde cualquier pestaña
+let miniAgente = null;
+function iniciarMiniAgente() {
+  miniAgente = montarMiniAgente({
+    contenedor: document.getElementById('miniAgente'), estado, preguntar, irA: (t) => mostrar(t), pestana: () => pestanaActual,
+    alCambiarEspecialista: (id) => { estado.especialista = id; guardar('especialista', id); },
+  });
 }
 
 function conectar(tab) {
@@ -1519,6 +1637,7 @@ function conectar(tab) {
   }
   if (tab === 'agente') {
     document.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => preguntar(b.dataset.q)));
+    document.querySelectorAll('[data-esp]').forEach((b) => b.addEventListener('click', () => { estado.especialista = b.dataset.esp; guardar('especialista', b.dataset.esp); mostrar('agente'); }));
     // Botones dentro del chat (opciones, ir a una pestaña, ver pedido en 3D, 👍/👎): un solo escuchador
     $('#chat').addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
@@ -1571,9 +1690,14 @@ function conectar(tab) {
       if (!(await confirmar('¿Olvidar esta lección? El agente deja de usarla en todos los celulares.'))) return;
       try { await llamar('olvidar', { id: Number(b.dataset.olvidar) }, await accesoAdmin()); notificar('Lección olvidada', 'ok'); cargarConocimiento(); } catch (err) { notificar(err.message, 'error'); }
     }));
-    $('#bibRevisar')?.addEventListener('click', async () => {
-      try { estado.bibEstado = await llamar('biblioteca_estado'); mostrar('agente'); } catch (err) { notificar(err.message, 'error'); }
+    $('#bibRevisar')?.addEventListener('click', async (e) => {
+      e.target.disabled = true;
+      const r = await revisarBibliotecaDrive();
+      e.target.disabled = false;
+      if (r?.error) notificar(r.error, 'error');
     });
+    // Una vez por sesión, al abrir la pestaña: ¿Drive está al día con la biblioteca de este celular?
+    if ($('#bibEstado') && !estado.bibRevisadaSesion && enLinea()) { estado.bibRevisadaSesion = true; revisarBibliotecaDrive(); }
     $('#bibSubir')?.addEventListener('click', async (e) => {
       e.target.disabled = true; e.target.textContent = 'Subiendo…';
       try {
@@ -1582,7 +1706,10 @@ function conectar(tab) {
         for (const d of indice.documentos) documentos.push({ nombre: d.nombre, contenido: await (await fetch('biblioteca/' + d.nombre)).text() });
         const r = await llamar('biblioteca_importar', { documentos, reemplazar: true }, await accesoAdmin());
         notificar(`Biblioteca en Drive: ${r.guardados} documentos guardados (${r.documentos} en total).`, 'ok');
-        estado.bibEstado = await llamar('biblioteca_estado'); mostrar('agente');
+        const rev = await revisarBibliotecaDrive();
+        e.target.disabled = false;
+        e.target.textContent = rev?.alDia ? '✅ Drive al día' : 'Subir biblioteca a Drive';
+        if (rev && !rev.alDia && !rev.error && !rev.sinInternet) notificar(`Drive todavía no coincide: faltan ${rev.faltan.length}, cambiaron ${rev.cambiados.length}.`, 'error');
       } catch (err) { notificar(err.message, 'error'); e.target.disabled = false; e.target.textContent = 'Subir biblioteca a Drive'; }
     });
     if (estado.conSesion && !estado.preguntasAdmin) cargarPreguntasAdmin();
@@ -1757,6 +1884,7 @@ document.querySelectorAll('#pestanas button').forEach((b) => b.addEventListener(
 // Datos de antes con posiciones A y B: ya quedaron unidos al cargar; se guardan así
 if ((leer('ubicaciones', []) || []).some((f) => /[AB]$/.test(f.CODIGO || '') || f.ESTADO === 'DIVIDIDA')) guardarFilas();
 recalcular();
+iniciarMiniAgente();
 mostrar(pestanaActual);
 alIniciar();
 // Página web sin internet (no aplica dentro de la APK)

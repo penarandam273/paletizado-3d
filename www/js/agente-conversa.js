@@ -2,6 +2,7 @@
 // la biblioteca en Google Drive y la IA de la nube. Sin internet funciona igual con las reglas y la biblioteca local.
 import { responder, noSupo } from './agente.js';
 import { entenderTarea, correrTarea, hechosParaIA } from './agente-tareas.js';
+import { especialista, responderEspecialista, rolParaIA, fichaDirecta } from './agente-especialistas.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -14,8 +15,14 @@ const ABIERTA = /^(por que|porque|explica|explicame|compara|que opinas|que me re
  */
 export async function conversar(texto, ctx, mem, opciones = {}) {
   const { enLinea = () => false, llamar = null, alAvanzar = () => {}, historial = [] } = opciones;
+  const esp = especialista(opciones.especialista);
+  const firma = esp.id !== 'general' ? `${esp.icono} ${esp.corto}` : '';
   const limpio = String(texto || '').trim();
   if (!limpio) return [];
+
+  // 0) Con un especialista: si la pregunta es claramente una de sus fichas (y no una orden), la responde directo
+  const directa = fichaDirecta(limpio, esp);
+  if (directa) return [{ de: 'agente', texto: directa, fuente: `Especialista: ${esp.nombre}` }];
 
   // 1) Tareas grandes (o la respuesta a una pregunta que hizo el agente)
   const t = entenderTarea(limpio, ctx, mem);
@@ -31,17 +38,22 @@ export async function conversar(texto, ctx, mem, opciones = {}) {
     return [msg];
   }
 
-  // 2) Reglas y biblioteca local (siempre, sin internet)
+  // 2) Reglas y biblioteca local (siempre, sin internet). Con un especialista elegido, primero sus fichas
+  //    (salvo preguntas sobre los datos de la app: pasillos, pedidos, avance…).
   const local = responder(limpio, ctx);
   const sinRespuesta = noSupo(local);
-  const tAbierta = ABIERTA.test(limpio.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/^[¿?¡!\s]+/, ''));
-  if (!sinRespuesta && !tAbierta) return [{ de: 'agente', texto: local }];
+  const normal = limpio.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/^[¿?¡!\s]+/, '');
+  const tAbierta = ABIERTA.test(normal);
+  const deDatos = /pasillo|pedido|posicion|cuanto falta|como voy|avance|que sigue|donde va|ubicacion \d|\d{2}-\d{3}/.test(normal);
+  const delEspecialista = !deDatos ? responderEspecialista(limpio, esp) : null;
+  if (delEspecialista && !tAbierta) return [{ de: 'agente', texto: delEspecialista, fuente: `Especialista: ${esp.nombre} (sin internet)` }];
+  if (!sinRespuesta && !tAbierta) return [{ de: 'agente', texto: local, ...(firma ? { fuente: `Respondió el agente general (${firma} no tenía una ficha para esto)` } : {}) }];
 
   // 3) Con señal: IA de la nube (con los datos reales de la app y la biblioteca de Drive), o la biblioteca de Drive sola
   if (llamar && enLinea()) {
     try {
-      const r = await llamar('agente_ia', { mensaje: limpio, hechos: hechosParaIA(ctx, mem), historial: historial.slice(-8).map((m) => ({ de: m.de, texto: (m.texto || []).join(' ').slice(0, 600) })) });
-      if (r?.texto) return [{ de: 'agente', texto: String(r.texto).split(/\n+/).map((x) => x.trim()).filter(Boolean), fuente: `Respuesta con IA (${r.modelo})${r.fuentes?.length ? ' · biblioteca: ' + r.fuentes.slice(0, 2).join('; ') : ''}`, ia: true }];
+      const r = await llamar('agente_ia', { mensaje: limpio, hechos: rolParaIA(esp) + hechosParaIA(ctx, mem), historial: historial.slice(-8).map((m) => ({ de: m.de, texto: (m.texto || []).join(' ').slice(0, 600) })) });
+      if (r?.texto) return [{ de: 'agente', texto: String(r.texto).split(/\n+/).map((x) => x.trim()).filter(Boolean), fuente: `${firma ? firma + ' · ' : ''}Respuesta con IA (${r.modelo})${r.fuentes?.length ? ' · biblioteca: ' + r.fuentes.slice(0, 2).join('; ') : ''}`, ia: true }];
     } catch (e) { /* sin IA configurada, sin cupo o sin señal: sigue con la biblioteca */ }
     try {
       const b = await llamar('biblioteca_buscar', { consulta: limpio, max: 2 });
@@ -51,6 +63,7 @@ export async function conversar(texto, ctx, mem, opciones = {}) {
       }
     } catch { /* sin señal */ }
   }
+  if (delEspecialista) return [{ de: 'agente', texto: delEspecialista, fuente: `Especialista: ${esp.nombre}` }];
   return [{ de: 'agente', texto: local, noSupo: sinRespuesta }];
 }
 

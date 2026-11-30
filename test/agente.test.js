@@ -78,8 +78,24 @@ test('arma el pedido 123 en 2 estibas con datos reales y compara con 1 estiba', 
   assert.ok(fin.pasos.every((p) => p.estado === 'listo'), JSON.stringify(fin.pasos));
   assert.match(fin.pasos[0].lineas[0], /4 líneas, 18 cajas/);
   assert.match(fin.pasos[1].lineas[0], /2 estiba\(s\), 18 cajas/);
-  assert.match(fin.pasos[3].lineas[0], /En 1 estiba: 1 estiba\(s\)/);
+  assert.match(fin.pasos[3].lineas[0], /no tiene la revisión previa/, 'sin validarPedido lo dice sin romper');
+  assert.match(fin.pasos[4].lineas[0], /En 1 estiba: 1 estiba\(s\)/);
   assert.ok(fin.acciones.some((a) => a.pedido === '123'));
+});
+
+test('revisión antes de ejecutar en el CEDI: LISTO o NO EJECUTAR con problemas y correcciones', async () => {
+  const listo = { listo: true, correctas: 13, revisiones: 13, armadas: 18, totalCajas: 18, estibas: 2, correcciones: ['Estiba 1: centro de gravedad corregido de 14 % a 3 %'], problemas: [], avisos: [] };
+  const malo = { listo: false, correctas: 11, revisiones: 13, armadas: 18, totalCajas: 18, estibas: 2, correcciones: [], problemas: ['1 caja(s) con más peso encima del que aguantan (Estiba 1: Galletas lleva 30 kg y aguanta 6 kg)', '1 estiba(s) con el centro de gravedad corrido'], avisos: [] };
+  for (const [v, re] of [[listo, /✅ LISTO PARA EJECUTAR: 13 de 13 revisiones correctas \(18 de 18 cajas en 2 estibas\)/], [malo, /⛔ NO EJECUTAR TODAVÍA: 11 de 13/]]) {
+    const ctx = { ...cedi(), validarPedido: (id, est) => (id === '123' && est === 2 ? v : null) };
+    const fin = await correrTarea(entenderTarea('arma el pedido 123 en 2 estibas', ctx, nuevaMemoria()).tarea);
+    const paso = fin.pasos[3];
+    assert.equal(paso.titulo, 'Revisión antes de ejecutar en el CEDI');
+    assert.match(paso.lineas[0], re);
+    if (v.listo) assert.ok(paso.lineas.some((l) => /Se corrigió antes: Estiba 1/.test(l)));
+    else assert.ok(paso.lineas.some((l) => /aguanta 6 kg/.test(l)));
+    if (fin.leccion) assert.match(fin.leccion.contenido, /Revisión previa: (✅|⛔)/);
+  }
 });
 
 test('arma un pedido sin decir cuál: pregunta el pedido y luego las estibas', () => {

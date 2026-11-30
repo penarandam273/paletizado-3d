@@ -162,3 +162,43 @@ label.archivo { display: inline-flex; align-items: center; cursor: pointer; }
 .ap-comparar td.mejor { color: var(--verde); font-weight: 700; }
 .ap-comparar td.peor { color: #c62828; font-weight: 700; }
 .ap-comparar td.compensa { color: #b26a00; font-weight: 700; }
+
+/* Simulador: veredicto, revisión antes de ejecutar y diagnóstico de estibas */
+.ap-veredicto { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; margin: 10px 0 6px; border: 2px solid; }
+.ap-veredicto b { font-size: 1.02rem; letter-spacing: .2px; }
+.ap-veredicto span { font-size: .86rem; }
+.ap-veredicto.listo { background: #e8f7ee; border-color: #1f9d55; color: #145c34; }
+.ap-veredicto.no-listo { background: #fdecec; border-color: #d62828; color: #8a1c1c; }
+.ap-checks { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 4px; }
+.ap-checks > li { display: grid; grid-template-columns: 22px 1fr; gap: 6px; font-size: .88rem; padding: 4px 6px; border-radius: 6px; }
+.ap-checks > li.mal { background: #fdecec; }
+.ap-checks > li.aviso { background: #fff6e0; }
+.ap-checks ul { margin: 2px 0 0 14px; padding: 0; font-size: .8rem; }
+.ap-correcciones { margin: 2px 0 0 18px; font-size: .84rem; }
+.tabla-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.ap-diag { font-size: .82rem; min-width: 520px; }
+.ap-diag caption { text-align: left; font-weight: 600; padding: 4px 0; }
+.ap-diag td.peor { color: #b42318; font-weight: 700; }
+.ap-diag td.mejor { color: #1f7a44; }
+.ap-diag small { color: #5b6773; }
+.ap-veredicto.parcial { background: #fff6e0; border-color: #e07b2a; color: #7a4100; }
+
+/* Ventana pequeña del agente (arriba, en todas las pestañas menos Agente) */
+.mini-agente { background: #fff; border-bottom: 1px solid var(--borde); padding: 6px 10px 8px; max-width: 1100px; margin: 0 auto; }
+.mini-agente.cerrado { padding: 4px 10px; background: transparent; border: 0; }
+.mini-pastilla { border: 1px solid var(--azul2); background: #eef4ff; color: var(--azul); border-radius: 20px; padding: 6px 12px; font-weight: 600; font-size: 14px; min-height: 36px; }
+.mini-cab { display: flex; align-items: center; gap: 6px; }
+.mini-esp { flex: 1; }
+.mini-esp select { width: 100%; min-height: 36px; border-radius: 8px; border: 1px solid var(--borde); font-size: 14px; padding: 2px 6px; background: #fff; }
+.mini-btn { min-width: 36px; min-height: 36px; border-radius: 8px; border: 1px solid var(--borde); background: #fff; font-size: 16px; color: var(--azul); }
+.mini-form { display: flex; gap: 6px; margin-top: 6px; }
+.mini-form input { flex: 1; min-height: 38px; border-radius: 8px; border: 1px solid var(--borde); padding: 0 10px; font-size: 15px; }
+.mini-form .boton { min-height: 38px; padding: 0 14px; margin: 0; }
+.mini-resp { max-height: 26vh; overflow-y: auto; margin-top: 6px; font-size: 14px; border-radius: 8px; background: var(--fondo); padding: 4px 8px; }
+.mini-resp .msg { margin: 4px 0; }
+.mini-resp .calificar { display: none; }
+.mini-yo { margin: 4px 0; color: var(--gris); font-size: 13px; }
+.mini-sug { display: flex; gap: 6px; overflow-x: auto; margin-top: 6px; padding-bottom: 2px; }
+.mini-sug .boton { flex: 0 0 auto; white-space: nowrap; margin: 0; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.especialistas { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }

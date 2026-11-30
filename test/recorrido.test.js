@@ -96,7 +96,7 @@ test('antes / después en 3D: armando en orden de la ruta, la reubicación no em
   const lineas = [...info.keys()].map((codigo, i) => ({ codigo, cajas: 4 + (i % 3) }));
   const armarCon = (inf) => {
     const { grupos } = cajasDePedido(lineas, inf, { separar: true, grupoDe: grupoDeZona });
-    return [...grupos.values()].map((cajas) => calcularArmado({ cajas, palet: PALET, reglas: REGLAS, motor: 'actual', opciones: { estibas: 2, orden: 'ruta' } }));
+    return [...grupos.values()].map((cajas) => calcularArmado({ cajas, palet: PALET, reglas: REGLAS, motor: 'actual', validar: 'centrar', opciones: { estibas: 2, orden: 'ruta' } }));
   };
   const re = reubicarParaPedido(lineas, info, posiciones);
   const a = armarCon(info), d = armarCon(re.info);
@@ -119,7 +119,7 @@ test('60 pedidos de prueba al azar: la reubicación nunca empeora; si sale una e
     const pd = pedidoDePrueba(info, { cajas: 80, seccion: 'Seco alimentos', semilla: sem });
     const re = reubicarParaPedido(pd.lineas, info, posiciones);
     const ar = (inf) => [...cajasDePedido(pd.lineas, inf, { grupoDe: grupoDeZona }).grupos.values()]
-      .map((cajas) => calcularArmado({ cajas, palet: PALET, reglas: R, motor: 'actual', opciones: { estibas: 2, orden: 'ruta' } }));
+      .map((cajas) => calcularArmado({ cajas, palet: PALET, reglas: R, motor: 'actual', validar: 'centrar', opciones: { estibas: 2, orden: 'ruta' } }));
     const A = ar(info), D = ar(re.info);
     A.forEach((x, i) => {
       const c = compararArmados(x, D[i]);

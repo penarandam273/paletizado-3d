@@ -132,6 +132,59 @@ export const BIBLIOTECA_THEMENDO = [
     'Pasos: pregunta que responde → datos limpios en una Tabla → tabla dinámica → gráfico → una sola página con 4 a 6 indicadores.',
     'Gráficos: barras para comparar, líneas para tendencia, Pareto para causas. Evita tortas con muchas partes.'] },
 
+  // ───────────── Gestión senior, slotting y normas ─────────────
+  { tema: 'Gestión', titulo: 'Rutina de un senior en logística por turno', claves: ['senior', 'jefe de turno', 'coordinador', 'gestionar el turno', 'rutina del turno', 'liderazgo', 'capacidad del turno', 'cuantas personas', 'personas necesito', 'personas necesito en el turno', 'personal necesario'], texto: [
+    'Antes: volumen del día, personal, equipos y pendientes. Arranque de 5 a 10 minutos con meta, prioridades y un tema de seguridad. Seguimiento cada 2 horas de plan contra real, moviendo gente al cuello de botella. Cierre con indicadores, novedades escritas y pendientes con responsable.',
+    'Personas necesarias = cajas del día ÷ cajas por hora-hombre ÷ (horas de jornada × 0,85). Ej.: 12.000 cajas, 150 cajas/h, 8 h → 12 personas.'] },
+  { tema: 'Slotting', titulo: 'Slotting: criterios para ubicar artículos', claves: ['slotting', 'eslotin', 'eslotting', 'asignacion de ubicaciones', 'zona dorada', 'golden zone', 'coi', 'afinidad', 'reslotting'], texto: [
+    'Orden de criterios: compatibilidad (alimentos lejos de químicos, frío en su sección) → peso (pesado al inicio de la ruta y en niveles bajos) → rotación (lo más pedido en la zona dorada, entre cintura y pecho, sin congestionar un pasillo) → afinidad (lo que sale junto, cerca) → tamaño (el frente cubre al menos 1 día de demanda).',
+    'COI = volumen del artículo ÷ pedidos en que aparece: menor COI, más cerca. Re-slotting: revisar cada mes los que cambiaron de clase y completo cada trimestre, moviendo primero lo que más ahorra.'] },
+  { tema: 'Normas', titulo: 'Normas para el CEDI y el slotting', claves: ['norma', 'normas', 'iso', 'iso 9001', 'iso 45001', 'en 15635', 'placa de carga', 'manipulacion manual', '11228', 'resolucion 0312', '4272', 'trabajo en alturas', 'gs1'], texto: [
+    'No hay una ISO específica de slotting; se apoya en: ISO 9001 (procesos y control de cambios), ISO 45001 y Resolución 0312 de 2019 (SG-SST), ISO 11228-1 (levantar cargas, 25 kg como referencia en condiciones ideales), EN 15635 (inspección de estanterías con semáforo verde, ámbar y rojo), ISO 22000/HACCP (alimentos), Resolución 4272 de 2021 (trabajo en alturas) y GS1 (códigos de barras).',
+    'Al reubicar: nada pesado arriba del hombro, nunca superar la placa de carga del nivel, químicos lejos de alimentos y el cambio aprobado y registrado en el sistema.'] },
+  { tema: 'Ubicaciones', titulo: 'Zonas y layout del CEDI', claves: ['layout', 'zonas del cedi', 'flujo en u', 'cross docking', 'reserva', 'zona de picking', 'ocupacion del cedi', 'ubicacion fija', 'ubicacion dinamica'], texto: [
+    'Zonas: muelles de recibo, cuarentena, reserva (palets completos), picking, zonas especiales (frío, químicos, alto valor), consolidación y despacho, cross-docking.',
+    'Ocupación sana 80 a 90 %; arriba de 90 % se pierde tiempo y aumentan los movimientos. Lo común: picking fijo (cada artículo siempre en su sitio) y reserva dinámica (el sistema asigna).'] },
+  // ───────────── Sistemas ─────────────
+  { tema: 'Sistemas', titulo: 'SAP: transacciones de inventario y bodega', claves: ['sap', 'transaccion', 'mmbe', 'mb52', 'mb51', 'migo', 'lx02', 'ls24', 'lt01', 'lt10', 'mi01', 'mi04', 'mi07', 'clase de movimiento', 'ewm'], texto: [
+    'Stock: MMBE (un material), MB52 (varios), LS24 (ubicaciones de un material), LX02 (stock por ubicación), LX03 (estado de ubicaciones). Historial: MB51. Movimientos: MIGO. Reubicar: LT01 o LT10 y confirmar con LT12. Inventario: MI01 crear, MI04 contar, MI20 diferencias, MI07 contabilizar.',
+    'Clases de movimiento: 101 entrada por compra, 311 traslado entre almacenes, 601 salida por entrega, 701/702 diferencias de inventario. La empresa puede tener transacciones propias (Z).'] },
+  { tema: 'Sistemas', titulo: 'WPMS y WMS: cómo trabajar con el sistema', claves: ['wpms', 'wms', 'rf', 'radiofrecuencia', 'pistola', 'lpn', 'put away', 'reabastecimiento', 'sistema caido', 'contingencia'], texto: [
+    'El WPMS controla qué hay, dónde y qué tarea toca: recibo, ubicación (put-away), reabastecimiento, picking por tarea u ola, despacho, inventario y garita. Escanea siempre; no confirmes una tarea sin hacerla en físico; reporta en el momento lo que no cuadra.',
+    'La app no escribe en el WPMS: exporta el plan en Excel para que el supervisor lo ejecute. Si el sistema se cae: avisar con la hora, seguir en formato de papel y digitar y contar lo tocado al volver.'] },
+  // ───────────── Oficina ─────────────
+  { tema: 'Redacción', titulo: 'Plantilla de correo de novedad', claves: ['correo', 'redactar correo', 'email', 'novedad', 'asunto', 'plantilla de correo', 'escribir al jefe'], texto: [
+    'Asunto: proceso + fecha + resumen + acción (ej. «Novedad recibo 29/11 – faltan 12 cajas de aceite – requiere ajuste»). Primera línea: qué pasó. Luego datos (código, cantidad, documento), acción tomada, qué se necesita, de quién y para cuándo. Cierre con firma.',
+    'Si es delicado, hablar primero en persona y dejar en el correo solo hechos, sin culpables. El agente redacta el borrador; tú lo revisas y lo envías.'] },
+  { tema: 'Redacción', titulo: 'Estructura de un informe', claves: ['informe', 'reporte', 'estructura de informe', 'resumen ejecutivo', 'acta'], texto: [
+    'Título y periodo → resumen ejecutivo (3 a 5 líneas con el resultado, el problema y la decisión que se pide) → objetivo y alcance → cómo se tomaron los datos → resultados con una frase de lectura por gráfico → causas → conclusiones numeradas → plan de acción (qué, quién, cuándo, indicador) → anexos.'] },
+  { tema: 'Excel', titulo: 'Fórmulas de Excel para el CEDI', claves: ['indice coincidir', 'cajas por capa excel', 'separar codigo', 'clase abc excel', 'power query', 'macro', 'vba', 'kardex'], texto: [
+    'Cajas por capa (probando girar): =MAX(ENTERO(1200/L)*ENTERO(1000/A);ENTERO(1200/A)*ENTERO(1000/L)). Pasillo de 05-004x1: =IZQUIERDA(A2;HALLAR("-";A2)-1). Volumen en m³: =L*A*H/1000000000.',
+    'Buscar en Excel 2013: =INDICE(col_resultado;COINCIDIR(A2;col_codigo;0)). Power Query une y limpia muchos archivos con un clic de actualizar. Macros solo si TI lo permite.'] },
+  // ───────────── Matemática, estadística y optimización ─────────────
+  { tema: 'Matemática', titulo: 'Cálculos rápidos de logística', claves: ['matematica', 'regla de tres', 'porcentaje', 'puntos porcentuales', 'conversion', 'metro cubico', 'densidad', 'redondear', 'promedio ponderado'], texto: [
+    '1 m³ = 1.000.000.000 mm³: una caja de 400×300×250 mm ocupa 0,03 m³. Densidad = peso ÷ volumen (más de 1.500 kg/m³ en un producto normal indica error de medida).',
+    'Lo que cabe se redondea hacia abajo y lo que se necesita hacia arriba: 245 cajas ÷ 60 por palet = 5 palets. Si el OTIF pasa de 92 % a 95 % subió 3 puntos porcentuales. Productividad del turno = cajas totales ÷ horas totales, no el promedio de cada persona.'] },
+  { tema: 'Estadística', titulo: 'Probabilidad, muestreo y control', claves: ['probabilidad', 'muestreo', 'tamano de muestra', 'cuantas ubicaciones contar', 'cuantas ubicaciones debo contar', 'auditoria', 'auditar', 'muestra', 'intervalo de confianza', 'grafico de control', 'carta de control', 'poisson', 'distribucion normal', 'prueba t'], texto: [
+    'Errores que se acumulan: con 0,5 % de error por línea, un pedido de 20 líneas sale perfecto solo el 90,5 % de las veces (0,995^20).',
+    'Muestra para auditar con 95 % de confianza: ±5 % → unas 385 (316 si son 1.748 ubicaciones); ±10 % → unas 97. Gráfico de control: promedio ± 3 desviaciones; un punto fuera o 7 seguidos del mismo lado indican un cambio real. Para saber si una mejora funcionó: prueba t, valor p menor a 0,05.'] },
+  { tema: 'Optimización', titulo: 'Programación lineal y Solver', claves: ['programacion lineal', 'optimizacion', 'solver', 'simplex', 'funcion objetivo', 'restricciones', 'problema de transporte', 'metodo hungaro', 'bin packing', 'mochila'], texto: [
+    'Un modelo tiene variables (qué se decide), una función objetivo (minimizar costo o maximizar beneficio) y restricciones (capacidad, peso, demanda). En Excel: Datos → Solver, objetivo con SUMAPRODUCTO, método Simplex LP y "entero" si son palets o personas.',
+    'Modelos típicos: transporte (CEDI → tiendas), asignación (artículo → ubicación, método húngaro), mochila y bin packing (llenar camión o palet; First Fit Decreasing), turnos de personal y rutas (vecino más cercano + 2-opt).'] },
+  // ───────────── Inventario ─────────────
+  { tema: 'Inventario', titulo: 'Conteo cíclico paso a paso', claves: ['conteo ciclico', 'conteo', 'contar', 'inventario fisico', 'conteo a ciegas', 'reconteo', 'ajuste', 'diferencia de inventario', 'fefo', 'fifo'], texto: [
+    'Planear qué y cuándo (A cada mes o más, B cada trimestre, C cada semestre) → contar a ciegas escaneando ubicación y producto → comparar → reconteo por otra persona si supera la tolerancia → investigar la causa → ajustar con aprobación → registrar la causa raíz.',
+    'Salida: FIFO como regla general; FEFO (primero en vencer) obligatorio en alimentos y lácteos. Reporta el ERI neto y el absoluto: el neto esconde problemas.'] },
+  { tema: 'Inventario', titulo: 'Senior en inventario: control y diferencias', claves: ['senior inventario', 'jefe de inventario', 'investigar diferencia', 'merma', 'segregacion de funciones', 'obsoletos', 'vencidos', 'cierre de mes', 'auditoria de procesos'], texto: [
+    'Investigar una diferencia: kardex desde el último conteo bueno → recibos, despachos, traslados y devoluciones → buscar en ubicaciones vecinas o en presentaciones parecidas (cruce de códigos) → revisar el factor caja/unidad del maestro. Solo después ajustar, con aprobación.',
+    'Segregación: quien cuenta no aprueba su ajuste. Merma conocida (averías, vencidos) y desconocida (sin explicación); atacar por Pareto de valor.'] },
+  { tema: 'Estrategia', titulo: 'Visión de máster: costo de servir y automatización', claves: ['master', 'maestria', 'estrategia', 'costo de servir', 'cost to serve', 'automatizacion', 'roi', 'lean six sigma', 'dmaic', '3pl'], texto: [
+    'Costo por caja = (personal + equipos + espacio + sistemas + transporte + mermas) ÷ cajas, separado por actividad: el picking suele ser lo más caro en mano de obra.',
+    'Automatizar después de estandarizar: RF → voz o pick-to-light → transportadores → robots → AS/RS, cada paso justificado con ROI y periodo de recuperación. Mejora con DMAIC: Definir, Medir, Analizar, Mejorar, Controlar.'] },
+  { tema: 'Programación', titulo: 'Programar herramientas de logística', claves: ['programacion', 'programar', 'codigo', 'javascript', 'python', 'apps script', 'algoritmo', 'git', 'depurar'], texto: [
+    'Excel + VBA o Power Query para la oficina; Apps Script para Google (Sheets, Drive); JavaScript para apps web y APK (esta app usa Three.js y Capacitor); Python con pandas para análisis y OR-Tools o PuLP para optimizar.',
+    'Algoritmos útiles: ordenar, agrupar, voraz, búsqueda local por intercambios, First Fit Decreasing. Nunca pongas claves en el código. Para depurar: leer el error, reproducir con el caso más pequeño, imprimir valores, cambiar una cosa a la vez y dejar una prueba.'] },
+
   // ───────────── El agente ─────────────
   { tema: 'Agente', titulo: 'Tareas grandes que el agente resuelve paso a paso', claves: ['tarea compleja', 'tareas grandes', 'que puedes hacer', 'paso a paso', 'plan'], texto: [
     'Pídele en una frase y él arma el plan, lo ejecuta con los datos reales de la app y te muestra el avance:',

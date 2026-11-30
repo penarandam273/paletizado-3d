@@ -85,6 +85,121 @@
    "nombre": "diagnostico-y-verificacion.md",
    "titulo": "Diagnóstico y verificación de artículos y posiciones",
    "bytes": 3833
+  },
+  {
+   "nombre": "aslumen-calidad-de-codigo.md",
+   "titulo": "Calidad de código (depurar, revisar, probar, Git y seguridad)",
+   "bytes": 4827
+  },
+  {
+   "nombre": "aslumen-calidad-de-datos.md",
+   "titulo": "Calidad y limpieza de datos (Excel y CSV del CEDI)",
+   "bytes": 3968
+  },
+  {
+   "nombre": "aslumen-desarrollo-de-apps.md",
+   "titulo": "Desarrollo de apps y automatizaciones (método y herramientas de ASLUMEN)",
+   "bytes": 8220
+  },
+  {
+   "nombre": "aslumen-ingles-logistica.md",
+   "titulo": "Inglés para logística y CEDI (glosario práctico)",
+   "bytes": 3550
+  },
+  {
+   "nombre": "aslumen-laboral-colombia.md",
+   "titulo": "Orientación laboral básica en Colombia (turnos, recargos y prestaciones)",
+   "bytes": 3455
+  },
+  {
+   "nombre": "aslumen-metodos-de-trabajo.md",
+   "titulo": "Métodos de trabajo para tareas complejas (proyectos, investigación, enseñanza, prompts y agentes)",
+   "bytes": 4951
+  },
+  {
+   "nombre": "aslumen-picking-y-pedidos-cedi.md",
+   "titulo": "Pedidos y picking con el maestro de ubicaciones (método del Especialista CEDI de ASLUMEN)",
+   "bytes": 6072
+  },
+  {
+   "nombre": "aslumen-sst-bodega.md",
+   "titulo": "Seguridad y salud en el trabajo en bodega (práctica diaria)",
+   "bytes": 4611
+  },
+  {
+   "nombre": "correos-e-informes.md",
+   "titulo": "Redactar correos e informes de trabajo",
+   "bytes": 3249
+  },
+  {
+   "nombre": "estadistica-probabilidad.md",
+   "titulo": "Estadística y probabilidad para logística",
+   "bytes": 4080
+  },
+  {
+   "nombre": "excel-avanzado-logistica.md",
+   "titulo": "Excel avanzado para logística",
+   "bytes": 4095
+  },
+  {
+   "nombre": "master-logistica-cedi.md",
+   "titulo": "Máster en logística de CEDI (visión estratégica)",
+   "bytes": 3909
+  },
+  {
+   "nombre": "matematica-logistica.md",
+   "titulo": "Matemática aplicada a la logística",
+   "bytes": 3322
+  },
+  {
+   "nombre": "normas-iso-cedi.md",
+   "titulo": "Normas ISO y normas técnicas para slotting y operación de CEDI",
+   "bytes": 4879
+  },
+  {
+   "nombre": "programacion-lineal.md",
+   "titulo": "Programación lineal y optimización en logística",
+   "bytes": 3939
+  },
+  {
+   "nombre": "programacion-logistica.md",
+   "titulo": "Programación aplicada a la logística",
+   "bytes": 4287
+  },
+  {
+   "nombre": "sap-logistica.md",
+   "titulo": "SAP para logística y CEDI (MM, WM y EWM)",
+   "bytes": 3956
+  },
+  {
+   "nombre": "senior-inventario.md",
+   "titulo": "Senior en inventario (control y gobierno del inventario)",
+   "bytes": 3716
+  },
+  {
+   "nombre": "senior-logistica.md",
+   "titulo": "Senior en logística (gestión de operación y equipo)",
+   "bytes": 4378
+  },
+  {
+   "nombre": "slotting-avanzado.md",
+   "titulo": "Slotting avanzado (asignación de ubicaciones)",
+   "bytes": 4071
+  },
+  {
+   "nombre": "tecnicas-inventario.md",
+   "titulo": "Técnicas de inventario",
+   "bytes": 3943
+  },
+  {
+   "nombre": "ubicacion-cedi.md",
+   "titulo": "Ubicaciones y layout del CEDI",
+   "bytes": 3946
+  },
+  {
+   "nombre": "wpms-wms.md",
+   "titulo": "WPMS y sistemas WMS de bodega",
+   "bytes": 3422
   }
  ]
 }

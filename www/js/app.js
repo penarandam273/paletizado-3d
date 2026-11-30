@@ -173,7 +173,7 @@ async function cargarVerificaciones() {
 }
 
 // ---------- Información compartida (una sola para todos) ----------
-const VERSION_APP = '0.9.0';
+const VERSION_APP = '0.9.1';
 function miNombre() { return estado.tarea?.asignado_a || (estado.esPropietario ? 'Administración' : estado.conSesion ? (adminGuardado()?.nombre || 'Administrador') : 'Este celular'); }
 function datosDe(f) { return Object.fromEntries(Object.entries(f).filter(([k]) => !k.startsWith('_'))); }
 function pendientes() { return estado.filas.filter((f) => f._pendiente); }

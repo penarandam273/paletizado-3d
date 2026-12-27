@@ -7,6 +7,9 @@
 //  - Dibuja solo cuando algo cambia (al girar, al avanzar o mientras cae una caja); quieto no gasta batería.
 //  - destruir() libera la memoria de la tarjeta gráfica al salir.
 // Usa el Three.js local de la app (www/vendor/three), así que funciona sin internet.
+// 26 dic 2026 (en la copia dentro de Gemelo CEDI): aspecto real con realismo3d.js — cajas de cartón con cinta y franja
+// impresa del color del artículo, sacos redondeados, estiba de madera de verdad, emplayado al terminar, piso y sombras.
+import { crearRealismo } from './realismo3d.js';
 
 const S = 0.001;           // milímetros → metros
 const SEPARACION = 450;    // mm entre estibas
@@ -45,18 +48,15 @@ export async function crearVisorArmado(contenedor, { palet, resultado, colorDe, 
   contenedor.appendChild(renderer.domElement);
 
   const escena = new THREE.Scene();
-  escena.background = new THREE.Color('#f4f6f8');
-  escena.add(new THREE.HemisphereLight('#ffffff', '#8899aa', 1.9));
-  const luz = new THREE.DirectionalLight('#ffffff', 1.3);
-  luz.position.set(3, 5, 2.5);
-  escena.add(luz);
+  escena.background = new THREE.Color('#d9dee4');
+  const R = crearRealismo(THREE, { movil });
 
   const recursos = [];           // geometrías y materiales para liberar
   const usar = (x) => { recursos.push(x); return x; };
   const geoCaja = usar(new THREE.BoxGeometry(1, 1, 1));
-  const matCaja = usar(new THREE.MeshLambertMaterial({ color: '#ffffff' }));
-  const matBorde = usar(new THREE.MeshBasicMaterial({ color: '#1b2430', side: THREE.BackSide }));
-  const madera = usar(new THREE.MeshLambertMaterial({ color: COLOR_BASE }));
+  const matCaja = R.mat.carton;          // cartón kraft con cinta (el tinte cambia un poco por artículo)
+  const matBorde = R.mat.franja;         // «borde» ahora es la franja impresa con el color del artículo
+  const geoSaco = R.geometriaSaco();     // bultos: saco redondeado
   const hb = palet.altoBase * S;
 
   // Estibas en cuadrícula (2 por fila cuando son más de 2) para que todas quepan en la pantalla
@@ -69,31 +69,27 @@ export async function crearVisorArmado(contenedor, { palet, resultado, colorDe, 
     const grupo = new THREE.Group();
     grupo.position.set(ox, 0, oz);
     escena.add(grupo);
-    const tabla = new THREE.Mesh(usar(new THREE.BoxGeometry(palet.largo * S, hb * 0.25, palet.ancho * S)), madera);
-    tabla.position.set((palet.largo / 2) * S, hb * 0.875, (palet.ancho / 2) * S);
-    grupo.add(tabla);
-    const taco = usar(new THREE.BoxGeometry(0.12, hb * 0.75, 0.12));
-    const tacos = new THREE.InstancedMesh(taco, madera, 9);
-    const m = new THREE.Matrix4();
-    let t = 0;
-    for (const fx of [0.08, 0.5, 0.92]) for (const fz of [0.08, 0.5, 0.92]) { m.makeTranslation(palet.largo * S * fx, hb * 0.375, palet.ancho * S * fz); tacos.setMatrixAt(t++, m); }
-    grupo.add(tacos);
+    grupo.add(R.paletMadera(palet, S));   // tablas, tacos y tablas de abajo con veta
 
     const cajas = [...e.cajas].sort((a, b) => (a.ordenGlobal ?? a.orden) - (b.ordenGlobal ?? b.orden));
     const n = Math.max(1, cajas.length);
     const malla = new THREE.InstancedMesh(geoCaja, matCaja, n);
     const borde = new THREE.InstancedMesh(geoCaja, matBorde, n);
-    malla.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    borde.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    malla.frustumCulled = false; borde.frustumCulled = false;
+    const saco = new THREE.InstancedMesh(geoSaco, R.mat.saco, n);
+    for (const x of [malla, borde, saco]) { x.instanceMatrix.setUsage(THREE.DynamicDrawUsage); x.frustumCulled = false; x.castShadow = !movil; x.receiveShadow = !movil; }
     const color = new THREE.Color();
     cajas.forEach((c, k) => {
-      color.set(colorCaja(c, modoColor, colorDe));
-      malla.setColorAt(k, color);
+      color.setRGB(...R.tinteCarton(c.codigo)); malla.setColorAt(k, color);
+      color.set(colorCaja(c, modoColor, colorDe)); borde.setColorAt(k, color);
+      color.set('#ffffff'); saco.setColorAt(k, color);
     });
-    malla.count = 0; borde.count = 0;
-    malla.userData.estiba = i; borde.userData.estiba = i;
-    grupo.add(borde); grupo.add(malla);
+    malla.count = 0; borde.count = 0; saco.count = 0;
+    malla.userData.estiba = i; borde.userData.estiba = i; saco.userData.estiba = i;
+    grupo.add(borde); grupo.add(malla); grupo.add(saco);
+    // Emplayado: película plástica que aparece cuando la estiba queda completa
+    const alturaCarga = Math.max(0.05, ((e.alturaTotal || palet.altoBase + 500) - palet.altoBase) * S);
+    const film = new THREE.Mesh(usar(new THREE.BoxGeometry(palet.largo * S + 0.012, alturaCarga + 0.01, palet.ancho * S + 0.012)), R.mat.film);
+    film.position.set((palet.largo / 2) * S, hb + alturaCarga / 2, (palet.ancho / 2) * S); film.visible = false; grupo.add(film);
     // Centro de gravedad: bola y línea que se ven a través de las cajas (verde = bien, rojo = corrido)
     let marcaCG = null;
     if (e.cg) {
@@ -113,24 +109,38 @@ export async function crearVisorArmado(contenedor, { palet, resultado, colorDe, 
     // Número de la estiba (y su zona) encima
     const etiqueta = crearEtiqueta(`E${i + 1}${e.zona ? ' · ' + e.zona : ''}`, usar);
     if (etiqueta) { etiqueta.position.set((palet.largo / 2) * S, (palet.alturaMaxTotal || 1800) * S + 0.12, (palet.ancho / 2) * S); grupo.add(etiqueta); }
-    return { indice: i, datos: e, cajas, malla, borde, grupo, visibles: 0, marcaCG };
+    return { indice: i, datos: e, cajas, malla, borde, saco, film, grupo, visibles: 0, marcaCG };
   });
 
   // Matriz de una caja (escala = medidas, posición = centro). caida en metros por encima de su sitio.
   const mat = new THREE.Matrix4();
   const pos = new THREE.Vector3(), esc = new THREE.Vector3(), rot = new THREE.Quaternion();
+  const eje = new THREE.Vector3(0, 1, 0), nada = new THREE.Vector3(1e-5, 1e-5, 1e-5);
   function ponerMatriz(est, k, caida = 0) {
     const c = est.cajas[k];
-    pos.set((c.x + c.dx / 2) * S, hb + (c.z + c.dz / 2) * S + caida, (c.y + c.dy / 2) * S);
-    esc.set(c.dx * S * 0.985, c.dz * S * 0.985, c.dy * S * 0.985);
-    est.malla.setMatrixAt(k, mat.compose(pos, rot, esc));
-    esc.set(c.dx * S, c.dz * S, c.dy * S);
-    est.borde.setMatrixAt(k, mat.compose(pos, rot, esc));
+    const t = R.torcer((c.ubicacion || '') + ':' + k + ':' + c.codigo, c.dx * S, c.dy * S);   // cada caja un poquito torcida
+    rot.setFromAxisAngle(eje, t.giro);
+    pos.set((c.x + c.dx / 2) * S + t.x, hb + (c.z + c.dz / 2) * S + caida, (c.y + c.dy / 2) * S + t.z);
+    if (c.bulto) {
+      const o = R.orientarSaco(c.dx * S * 0.99, c.dz * S * 1.04, c.dy * S * 0.99, t.giro);   // aplanado en su lado más corto
+      esc.set(o.sx, o.sy, o.sz);
+      est.saco.setMatrixAt(k, mat.compose(pos, o.q || rot, esc));
+      est.malla.setMatrixAt(k, mat.compose(pos, rot, nada)); est.borde.setMatrixAt(k, mat.compose(pos, rot, nada));
+    } else {
+      esc.set(c.dx * S * 0.988, c.dz * S * 0.988, c.dy * S * 0.988);
+      est.malla.setMatrixAt(k, mat.compose(pos, rot, esc));
+      pos.y -= c.dz * S * 0.12;
+      esc.set(c.dx * S * 0.992, c.dz * S * 0.26, c.dy * S * 0.992);
+      est.borde.setMatrixAt(k, mat.compose(pos, rot, esc));
+      est.saco.setMatrixAt(k, mat.compose(pos, rot, nada));
+    }
+    rot.identity();
   }
+  const marcarCambio = (est) => { est.malla.instanceMatrix.needsUpdate = true; est.borde.instanceMatrix.needsUpdate = true; est.saco.instanceMatrix.needsUpdate = true; };
   for (const est of estibas) {
     for (let k = 0; k < est.cajas.length; k++) ponerMatriz(est, k);
-    est.malla.instanceMatrix.needsUpdate = true; est.borde.instanceMatrix.needsUpdate = true;
-    if (est.malla.instanceColor) est.malla.instanceColor.needsUpdate = true;
+    marcarCambio(est);
+    for (const x of [est.malla, est.borde, est.saco]) if (x.instanceColor) x.instanceColor.needsUpdate = true;
   }
 
   // Cámara que encuadra todas las estibas a su altura máxima
@@ -140,6 +150,9 @@ export async function crearVisorArmado(contenedor, { palet, resultado, colorDe, 
   const centro = new THREE.Vector3(largoTotal / 2, altoMax * 0.42, fondoTotal / 2);
   const camara = new THREE.PerspectiveCamera(40, ancho / alto, 0.05, 120);
   const radio = Math.max(2.2, Math.hypot(largoTotal, altoMax, fondoTotal) * 1.2);
+  R.luces(escena, renderer, centro, radio);
+  { const p = R.piso(Math.max(8, largoTotal + 6, fondoTotal + 6)); p.position.x = centro.x; p.position.z = centro.z; escena.add(p); }
+  let emplayar = true;
   camara.position.set(centro.x + radio * 0.55, centro.y + radio * 0.45, centro.z + radio * 0.85);
   const controles = Orbit ? new Orbit(camara, renderer.domElement) : null;
   if (controles) {
@@ -161,7 +174,7 @@ export async function crearVisorArmado(contenedor, { palet, resultado, colorDe, 
       const t = Math.min(1, (performance.now() - cayendo.inicio) / CAIDA_MS);
       const caida = (1 - t * (2 - t)) * 0.45;
       ponerMatriz(cayendo.est, cayendo.k, caida);
-      cayendo.est.malla.instanceMatrix.needsUpdate = true; cayendo.est.borde.instanceMatrix.needsUpdate = true;
+      marcarCambio(cayendo.est);
       if (t >= 1) cayendo = null;
     }
     renderer.render(escena, camara);
@@ -181,13 +194,14 @@ export async function crearVisorArmado(contenedor, { palet, resultado, colorDe, 
       if (v !== est.visibles) {
         // las que reaparecen al retroceder o adelantar de golpe van en su sitio
         for (let j = Math.min(v, est.visibles); j < Math.max(v, est.visibles); j++) if (j < est.cajas.length) ponerMatriz(est, j);
-        est.malla.instanceMatrix.needsUpdate = true; est.borde.instanceMatrix.needsUpdate = true;
+        marcarCambio(est);
       }
       est.visibles = v;
-      est.malla.count = v; est.borde.count = v;
+      est.malla.count = v; est.borde.count = v; est.saco.count = v;
+      est.film.visible = emplayar && v > 0 && v >= est.cajas.length;
       if (est.marcaCG) est.marcaCG.visible = v > 0 && v >= est.cajas.length;
     }
-    if (cayendo && (!ultima || cayendo.est !== ultima.est || cayendo.k !== ultima.k)) { ponerMatriz(cayendo.est, cayendo.k); cayendo.est.malla.instanceMatrix.needsUpdate = true; cayendo = null; }
+    if (cayendo && (!ultima || cayendo.est !== ultima.est || cayendo.k !== ultima.k)) { ponerMatriz(cayendo.est, cayendo.k); marcarCambio(cayendo.est); cayendo = null; }
     if (ultima) cayendo = { ...ultima, inicio: performance.now() };
     pedirDibujo();
   }
@@ -208,8 +222,8 @@ export async function crearVisorArmado(contenedor, { palet, resultado, colorDe, 
     rayo.setFromCamera(puntero, camara);
     // La esfera de límites de una malla instanciada se calcula una sola vez: como el número de cajas
     // visibles cambia al armar, se vuelve a calcular en cada toque para no perder las cajas nuevas.
-    for (const x of estibas) x.malla.boundingSphere = null;
-    const golpes = rayo.intersectObjects(estibas.map((x) => x.malla), false);
+    for (const x of estibas) { x.malla.boundingSphere = null; x.saco.boundingSphere = null; }
+    const golpes = rayo.intersectObjects(estibas.flatMap((x) => [x.malla, x.saco]), false);
     const g = golpes.find((h) => h.instanceId !== undefined && h.instanceId < h.object.count);
     marcar(g ? { est: estibas[g.object.userData.estiba], k: g.instanceId } : null);
   };
@@ -217,15 +231,16 @@ export async function crearVisorArmado(contenedor, { palet, resultado, colorDe, 
   renderer.domElement.addEventListener('pointerup', alSubir);
 
   const resaltado = new THREE.Color('#ff3b30');
+  const mallaDe = (sel) => (sel.est.cajas[sel.k] && sel.est.cajas[sel.k].bulto ? sel.est.saco : sel.est.malla);
   function marcar(sel) {
-    if (seleccion) { seleccion.est.malla.setColorAt(seleccion.k, seleccion.color); seleccion.est.malla.instanceColor.needsUpdate = true; }
+    if (seleccion) { const m = mallaDe(seleccion); m.setColorAt(seleccion.k, seleccion.color); m.instanceColor.needsUpdate = true; }
     seleccion = null;
     if (sel) {
-      const c = new THREE.Color();
-      sel.est.malla.getColorAt(sel.k, c);
+      const c = new THREE.Color(), m = mallaDe(sel);
+      m.getColorAt(sel.k, c);
       seleccion = { ...sel, color: c };
-      sel.est.malla.setColorAt(sel.k, resaltado);
-      sel.est.malla.instanceColor.needsUpdate = true;
+      m.setColorAt(sel.k, resaltado);
+      m.instanceColor.needsUpdate = true;
       alSeleccionar(sel.est.cajas[sel.k], sel.est.datos, sel.est.indice);
     } else alSeleccionar(null);
     pedirDibujo();
@@ -235,10 +250,9 @@ export async function crearVisorArmado(contenedor, { palet, resultado, colorDe, 
   function colorear(modo) {
     const color = new THREE.Color();
     for (const est of estibas) {
-      est.cajas.forEach((c, k) => { color.set(colorCaja(c, modo, colorDe)); est.malla.setColorAt(k, color); });
-      if (est.malla.instanceColor) est.malla.instanceColor.needsUpdate = true;
+      est.cajas.forEach((c, k) => { color.set(colorCaja(c, modo, colorDe)); est.borde.setColorAt(k, color); });
+      if (est.borde.instanceColor) est.borde.instanceColor.needsUpdate = true;
     }
-    if (seleccion) { seleccion.est.malla.getColorAt(seleccion.k, seleccion.color); seleccion.est.malla.setColorAt(seleccion.k, resaltado); }
     pedirDibujo();
   }
 
@@ -260,8 +274,9 @@ export async function crearVisorArmado(contenedor, { palet, resultado, colorDe, 
     controles?.dispose();
     renderer.domElement.removeEventListener('pointerdown', alBajar);
     renderer.domElement.removeEventListener('pointerup', alSubir);
-    for (const est of estibas) { est.malla.dispose(); est.borde.dispose(); est.grupo.traverse((o) => { if (o.isInstancedMesh) o.dispose(); }); }
+    for (const est of estibas) { est.malla.dispose(); est.borde.dispose(); est.saco.dispose(); est.grupo.traverse((o) => { if (o.isInstancedMesh) o.dispose(); }); }
     for (const r of recursos) r.dispose();
+    R.destruir();
     renderer.dispose();
     renderer.forceContextLoss?.();
     renderer.domElement.remove();
@@ -270,6 +285,7 @@ export async function crearVisorArmado(contenedor, { palet, resultado, colorDe, 
   hasta(0);
   return {
     hasta, marcar: (est, k) => marcar(est === null ? null : { est: estibas[est], k }), colorear, destruir,
+    emplayado(si) { emplayar = !!si; for (const est of estibas) est.film.visible = emplayar && est.visibles > 0 && est.visibles >= est.cajas.length; pedirDibujo(); },
     total: resultado.estibas.reduce((s, e) => s + e.cajas.length, 0),
     medidor, renderer,
   };

@@ -26,6 +26,12 @@ import { voz } from './agente-voz.js';
 import { diagnosticar, filasVerificacion } from './agente-diagnostico.js';
 import { FUNCION, NUBE, llamar, idDispositivo, plataforma, enLinea, iniciarSesion, sesionVigente, cerrarSesion, tokenDeLaDireccion, enlaceTarea, mensajeWhatsApp, accesoAdmin, adminGuardado, guardarAdmin, mensajeAdmin } from './datos/nube.js';
 
+// Modo embebido: esta página corre dentro de un iframe de Gemelo CEDI (pestaña 📦 Paletizado 3D),
+// que ya tiene su propia burbuja de THEMENDO. Se oculta el agente propio para no tener dos chats.
+export const EMBEBIDO = (() => {
+  try { if (new URLSearchParams(location.search).has('embebido')) return true; return window.top !== window.self; } catch { return true; }
+})();
+
 export const REPO = 'penarandam273/paletizado-3d';
 const URL_APK = `https://github.com/${REPO}/releases/latest/download/paletizado-3d.apk`;
 const ES_APK = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
@@ -215,7 +221,7 @@ async function cargarVerificaciones() {
 }
 
 // ---------- Información compartida (una sola para todos) ----------
-const VERSION_APP = '0.9.3';
+const VERSION_APP = '0.9.4';
 function miNombre() { return estado.tarea?.asignado_a || (estado.esPropietario ? 'Administración' : estado.conSesion ? (adminGuardado()?.nombre || 'Administrador') : 'Este celular'); }
 function datosDe(f) { return Object.fromEntries(Object.entries(f).filter(([k]) => !k.startsWith('_'))); }
 function pendientes() { return estado.filas.filter((f) => f._pendiente); }
@@ -1417,6 +1423,7 @@ async function escucharYPreguntar() {
 // ---------- Navegación y eventos ----------
 let pestanaActual = 'inicio';
 function mostrar(tab) {
+  if (EMBEBIDO && tab === 'agente') tab = 'inicio'; // ese chat lo hace THEMENDO (fuera del iframe)
   pestanaActual = tab;
   document.querySelectorAll('#pestanas button').forEach((b) => b.classList.toggle('activa', b.dataset.tab === tab));
   $('#contenido').innerHTML = pantallas[tab]();
@@ -1880,11 +1887,17 @@ function conectar(tab) {
   }
 }
 
+if (EMBEBIDO) {
+  document.body.classList.add('embebido');
+  document.querySelector('#pestanas [data-tab="agente"]')?.remove();
+  document.getElementById('miniAgente')?.remove();
+} else {
+  iniciarMiniAgente();
+}
 document.querySelectorAll('#pestanas button').forEach((b) => b.addEventListener('click', () => mostrar(b.dataset.tab)));
 // Datos de antes con posiciones A y B: ya quedaron unidos al cargar; se guardan así
 if ((leer('ubicaciones', []) || []).some((f) => /[AB]$/.test(f.CODIGO || '') || f.ESTADO === 'DIVIDIDA')) guardarFilas();
 recalcular();
-iniciarMiniAgente();
 mostrar(pestanaActual);
 alIniciar();
 // Página web sin internet (no aplica dentro de la APK)
